@@ -10,6 +10,7 @@ using System.Linq;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using NetworkMonitor.Objects;
+using NetworkMonitor.Objects.Byok;
 using NetworkMonitor.Objects.ServiceMessage;
 using NetworkMonitor.Objects.Repository;
 using NetworkMonitor.LLM.Services.Objects;
@@ -114,15 +115,45 @@ public class LLMService : ILLMService
 
                 //if (!isRunnerNull && checkSession.Runner.Type != llmServiceObj.LLMRunnerType) isSwapLLMType = true;
 
-                // Create a new runner if there is not one . Or the RunnerType needs to be swapped. Or is the type is the same but its is a failed State
-                bool isCreateNewRunner = isRunnerNull || checkSession?.Runner?.IsStateFailed == true;
+                // The start message is the only place the backend sends the BYOK
+                // config. If a BYOK runner has to be recreated mid-session, reuse
+                // the ciphertext cached on the session so the key does not have
+                // to travel again. The config stays encrypted in memory. Never
+                // attach a cached BYOK config to a non-BYOK runner.
+                var isByokRunner = string.Equals(
+                    llmServiceObj.LLMRunnerType,
+                    ByokProviderCatalog.ByokRunnerType,
+                    StringComparison.OrdinalIgnoreCase);
+                var byokConfig = llmServiceObj.Byok;
+                if (byokConfig == null && isByokRunner)
+                {
+                    byokConfig = checkSession?.Byok;
+                }
+                bool byokConfigChanged = llmServiceObj.Byok != null
+                    && (checkSession?.Byok == null
+                        || checkSession.Byok.ConfigVersion != llmServiceObj.Byok.ConfigVersion);
+
+                // Create a new runner if there is not one. Or the RunnerType needs to be swapped. Or is the type is the same but its is a failed State. Or the BYOK config was updated.
+                bool isCreateNewRunner = isRunnerNull || checkSession?.Runner?.IsStateFailed == true || byokConfigChanged;
 
                 if (isCreateNewRunner)
                 {
                     if (!isRunnerNull)
                         await SafeRemoveRunnerProcess(checkSession, llmServiceObj.SessionId);
 
+                    if (byokConfig != null)
+                    {
+                        llmServiceObj.Byok = byokConfig;
+                    }
+
                     ILLMRunner runner = await _llmFactory.CreateRunner(llmServiceObj.LLMRunnerType, llmServiceObj);
+
+                    // The factory has already copied and decrypted what the runner
+                    // needs. Drop the ciphertext from the message object before any
+                    // status message is published back to the service; the session
+                    // keeps its own reference for runner recreation.
+                    llmServiceObj.ClearByok();
+
                     if (!runner.IsEnabled)
                     {
                         await SetResultMessageAsync(llmServiceObj, $"{llmServiceObj.LLMRunnerType} {_serviceID} not started as it is disabled.", true, "llmServiceMessage");
@@ -142,6 +173,7 @@ public class LLMService : ILLMService
                         {
                             Runner = runner,
                             FullSessionId = llmServiceObj.SessionId,
+                            Byok = byokConfig,
                             HistoryDisplayName = new HistoryDisplayName
                             {
                                 StartUnixTime = llmServiceObj.GetClientStartUnixTime(),
@@ -155,6 +187,7 @@ public class LLMService : ILLMService
                     else
                     {
                         checkSession.Runner = runner;
+                        checkSession.Byok = byokConfig;
                     }
                     //var responseServiceObj = new LLMServiceObj(serviceObj);
                     //responseServiceObj.LlmMessage = $"<Assistant:> Hi I'm {runner.Type} how can I help you. \n\n";
@@ -172,12 +205,17 @@ public class LLMService : ILLMService
                     //await SetResultMessageAsync(llmServiceObj, $"Info: {llmServiceObj.LLMRunnerType} {_serviceID} Assistant already running so it was not reloaded", true, "llmServiceMessage", true);
                 }
 
+                // Never echo the ciphertext back on the start notification. This
+                // also covers the "runner already exists" path where the start
+                // message was republished with the config attached.
+                llmServiceObj.ClearByok();
                 await PublishToRabbitMQAsync("llmServiceStarted", llmServiceObj, false);
             }
             catch (Exception e)
             {
                 string message = $"Error: Could not start {llmServiceObj.LlmChainStartName} Assistant. Exception: {e.Message}";
                 _logger.LogError(e, message);
+                llmServiceObj.ClearByok();
                 await SetResultMessageAsync(
                     llmServiceObj,
                     message,
@@ -239,6 +277,7 @@ public class LLMService : ILLMService
 
             if (sessionToRemove.Runner == null)
             {
+                sessionToRemove.Byok = null;
                 continue;
             }
 
@@ -250,6 +289,9 @@ public class LLMService : ILLMService
                 sessionToRemove.Runner.LoadChanged -= _llmFactory.OnRunnerLoadChanged;
                 await sessionToRemove.Runner.RemoveProcess(fullSessionId);
                 sessionToRemove.Runner = null;
+                // Do not keep the user's encrypted BYOK config after the runner
+                // has been removed.
+                sessionToRemove.Byok = null;
 
                 messageBuilder.Append($" {sessionToRemove.HistoryDisplayName?.LlmType} ");
             }
@@ -475,5 +517,11 @@ public class Session
     public string FullSessionId { get; set; } = "";
     public List<string> Responses { get; } = new List<string>();
     public ILLMRunner? Runner { get; set; }
+    /// <summary>
+    /// Encrypted BYOK config received on the start message. Retained only so a
+    /// failed runner can be recreated without asking the backend to resend the
+    /// key. Never written to history or echoed back to clients.
+    /// </summary>
+    public ByokLlmConfig? Byok { get; set; }
     public HistoryDisplayName HistoryDisplayName { get; set; } = new HistoryDisplayName();
 }

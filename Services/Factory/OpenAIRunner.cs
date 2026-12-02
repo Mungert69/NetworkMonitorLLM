@@ -18,6 +18,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using NetworkMonitor.Objects.ServiceMessage;
 using NetworkMonitor.Objects;
+using NetworkMonitor.Objects.Byok;
 using NetworkMonitor.Utils.Helpers;
 using NetworkMonitor.Objects.Factory;
 using NetworkMonitor.Utils;
@@ -159,7 +160,9 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
                 StringComparison.OrdinalIgnoreCase));
 
         _useHF = useHF;
-        _type = _useHF ? "HugLLM" : "TurboLLM";
+        _type = serviceObj.Byok != null
+            ? ByokProviderCatalog.ByokRunnerType
+            : (_useHF ? "HugLLM" : "TurboLLM");
         string llmProvider = _mlParams.LlmProvider.ToString();
         if (useHF) llmProvider = "HuggingFace";
 
@@ -180,6 +183,13 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         _maxTokens = AccountTypeFactory.GetAccountTypeByName(accountType).ContextSize;
         if (_maxTokens > _mlParams.LlmOpenAICtxSize) _maxTokens = _mlParams.LlmOpenAICtxSize;
         _responseTokens = _maxTokens / _mlParams.LlmCtxRatio;
+        if (serviceObj.Byok != null)
+        {
+            // The user's provider/model limits replace the account-type cap.
+            _maxTokens = Math.Clamp(serviceObj.Byok.MaxContextTokens, 1024, 1_000_000);
+            var maxResponse = Math.Max(64, _maxTokens - 1024);
+            _responseTokens = Math.Clamp(serviceObj.Byok.MaxResponseTokens, 64, maxResponse);
+        }
         _promptTokens = _maxTokens - _responseTokens;
         _audioStreamProvider = new AudioStreamProvider(audioGenerator, _responseProcessor, _logger, _type,
             toolsBuilder is Hal9000MonitorToolsBuilder || toolsBuilder is Hal9000MonitorSimpleToolsBuilder);

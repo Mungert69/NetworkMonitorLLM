@@ -45,6 +45,7 @@ public class LLMFactory : ILLMFactory
     private readonly ILLMRunnerFactory _processRunnerFactory;
     private readonly ILLMRunnerFactory _openAIRunnerFactory;
     private readonly ILLMRunnerFactory _hfRunnerFactory;
+    private readonly ILLMRunnerFactory _byokRunnerFactory;
     private readonly IHistoryStorage _historyStorage;
     private readonly ILocalLlmSessionStore _localLlmSessionStore;
     private readonly ILogger _logger;
@@ -52,6 +53,8 @@ public class LLMFactory : ILLMFactory
     private readonly SemaphoreSlim _processRunnerSemaphore = new SemaphoreSlim(1, 1);
     private readonly SemaphoreSlim _openAiRunnerSemaphore = new SemaphoreSlim(8, 8);
     private readonly SemaphoreSlim _hfRunnerSemaphore = new SemaphoreSlim(4, 4);
+    // Keep user-funded BYOK traffic from exhausting the shared HugLLM capacity.
+    private readonly SemaphoreSlim _byokRunnerSemaphore = new SemaphoreSlim(8, 8);
     private readonly ILLMResponseProcessor _responseProcessor;
     private ConcurrentDictionary<string, Session> _sessions = new();
     public ConcurrentDictionary<string, Session> Sessions { set => _sessions = value; }
@@ -74,6 +77,7 @@ public class LLMFactory : ILLMFactory
         _processRunnerFactory = new LLMProcessRunnerFactory();
         _openAIRunnerFactory = new OpenAIRunnerFactory();
         _hfRunnerFactory = new HFRunnerFactory();
+        _byokRunnerFactory = new ByokRunnerFactory();
         _responseProcessor = responseProcessor;
         _queryCoordinator = queryCoordinator;
         _serviceId = systemParams.ServiceID ?? "Service";
@@ -382,6 +386,7 @@ public class LLMFactory : ILLMFactory
         {
             "TurboLLM" => _openAIRunnerFactory.CreateRunner(_serviceProvider, serviceObj, _openAiRunnerSemaphore, history, _cpuUsageMonitor),
             "HugLLM" => _hfRunnerFactory.CreateRunner(_serviceProvider, serviceObj, _hfRunnerSemaphore, history, _cpuUsageMonitor),
+            "ByokLLM" => _byokRunnerFactory.CreateRunner(_serviceProvider, serviceObj, _byokRunnerSemaphore, history, _cpuUsageMonitor),
             "TestLLM" => _processRunnerFactory.CreateRunner(_serviceProvider, serviceObj, _processRunnerSemaphore, history, _cpuUsageMonitor),
             _ => throw new ArgumentException($"Invalid runner type: {runnerType}")
         };
@@ -432,6 +437,10 @@ public class LLMFactory : ILLMFactory
         {
             _processRunnerFactory.LoadCount += delta;
         }
+        else if (llmType == "ByokLLM")
+        {
+            _byokRunnerFactory.LoadCount += delta;
+        }
         else
         {
             _logger.LogWarning($"Unknown LLM type: {llmType}. Load update ignored.");
@@ -451,6 +460,7 @@ public class LLMFactory : ILLMFactory
                         "TurboLLM" => _openAIRunnerFactory.LoadCount,
                         "TestLLM" => _processRunnerFactory.LoadCount,
                         "HugLLM" => _hfRunnerFactory.LoadCount,
+                        "ByokLLM" => _byokRunnerFactory.LoadCount,
                         _ => 0 // Fallback case (shouldn't occur due to earlier check)
                     };
                 }

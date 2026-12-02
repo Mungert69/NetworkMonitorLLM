@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using NetworkMonitor.Coordinator;
 using NetworkMonitor.Objects;
+using NetworkMonitor.Objects.Byok;
 using NetworkMonitor.Objects.Repository;
 using NetworkMonitor.Objects.ServiceMessage;
 using Xunit;
@@ -73,6 +74,104 @@ public class LLMServiceTests
 
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()), Times.Once);
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceStarted", request, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StartProcess_ByokCiphertextIsCachedButNeverPublished()
+    {
+        var (service, rabbit, factory, _) = CreateConfiguredService();
+        await service.Init();
+        var runner = new StubRunner { Type = "ByokLLM" };
+        factory.Setup(f => f.CreateRunner("ByokLLM", It.IsAny<LLMServiceObj>()))
+               .ReturnsAsync(runner);
+
+        var byok = new ByokLlmConfig
+        {
+            Provider = "openai",
+            ChatCompletionsUrl = "https://api.openai.com/v1/chat/completions",
+            EncryptedApiKey = "ciphertext-value",
+        };
+        var request = new LLMServiceObj
+        {
+            RequestSessionId = "byok",
+            LLMRunnerType = "ByokLLM",
+            Byok = byok,
+            UserInfo = new UserInfo { UserID = "user1" }
+        };
+
+        await service.StartProcess(request);
+
+        // The start message must not echo the ciphertext back to the service.
+        Assert.Null(request.Byok);
+        rabbit.Verify(
+            r => r.PublishAsync<LLMServiceObj>(
+                "llmServiceStarted",
+                It.Is<LLMServiceObj>(o => o.Byok == null),
+                It.IsAny<string>()),
+            Times.Once);
+        rabbit.Verify(
+            r => r.PublishAsync<LLMServiceObj>(
+                "llmServiceMessage",
+                It.Is<LLMServiceObj>(o => o.Byok == null),
+                It.IsAny<string>()),
+            Times.Once);
+
+        // The session retains the encrypted config for runner recreation.
+        var session = GetSessions(service)["byok_ByokLLM"];
+        Assert.Same(byok, session.Byok);
+    }
+
+    [Fact]
+    public async Task StartProcess_ByokConfigVersionChangeRecreatesRunner()
+    {
+        var (service, _, factory, _) = CreateConfiguredService();
+        await service.Init();
+
+        var firstRunner = new StubRunner { Type = "ByokLLM" };
+        factory.Setup(f => f.CreateRunner("ByokLLM", It.IsAny<LLMServiceObj>()))
+               .ReturnsAsync(firstRunner);
+        var firstConfig = new ByokLlmConfig
+        {
+            Provider = "openai",
+            ChatCompletionsUrl = "https://api.openai.com/v1/chat/completions",
+            EncryptedApiKey = "ciphertext-v1",
+            ConfigVersion = 1,
+        };
+
+        await service.StartProcess(new LLMServiceObj
+        {
+            RequestSessionId = "byok-change",
+            LLMRunnerType = "ByokLLM",
+            Byok = firstConfig,
+            UserInfo = new UserInfo { UserID = "user1" }
+        });
+
+        var session = GetSessions(service)["byok-change_ByokLLM"];
+        Assert.Same(firstRunner, session.Runner);
+        Assert.Same(firstConfig, session.Byok);
+
+        var secondRunner = new StubRunner { Type = "ByokLLM" };
+        factory.Setup(f => f.CreateRunner("ByokLLM", It.IsAny<LLMServiceObj>()))
+               .ReturnsAsync(secondRunner);
+        var secondConfig = new ByokLlmConfig
+        {
+            Provider = "groq",
+            ChatCompletionsUrl = "https://api.groq.com/openai/v1/chat/completions",
+            EncryptedApiKey = "ciphertext-v2",
+            ConfigVersion = 2,
+        };
+
+        await service.StartProcess(new LLMServiceObj
+        {
+            RequestSessionId = "byok-change",
+            LLMRunnerType = "ByokLLM",
+            Byok = secondConfig,
+            UserInfo = new UserInfo { UserID = "user1" }
+        });
+
+        Assert.True(firstRunner.RemoveCalled);
+        Assert.Same(secondRunner, session.Runner);
+        Assert.Same(secondConfig, session.Byok);
     }
 
     [Fact]
@@ -191,7 +290,7 @@ public class LLMServiceTests
         var sessions = GetSessions(service);
         var runner1 = new StubRunner { Type = "TurboLLM" };
         var runner2 = new StubRunner { Type = "HugLLM" };
-        sessions["base_TurboLLM"] = new Session { FullSessionId = "base_TurboLLM", Runner = runner1, HistoryDisplayName = new HistoryDisplayName { LlmType = "TurboLLM" } };
+        sessions["base_TurboLLM"] = new Session { FullSessionId = "base_TurboLLM", Runner = runner1, Byok = new ByokLlmConfig { EncryptedApiKey = "ciphertext" }, HistoryDisplayName = new HistoryDisplayName { LlmType = "TurboLLM" } };
         sessions["base_HugLLM"] = new Session { FullSessionId = "base_HugLLM", Runner = runner2, HistoryDisplayName = new HistoryDisplayName { LlmType = "HugLLM" } };
 
         var obj = new LLMServiceObj { SessionId = "base_TurboLLM" };
@@ -203,6 +302,7 @@ public class LLMServiceTests
         Assert.True(runner1.RemoveCalled);
         Assert.True(runner2.RemoveCalled);
         Assert.Null(sessions["base_TurboLLM"].Runner);
+        Assert.Null(sessions["base_TurboLLM"].Byok);
         Assert.Null(sessions["base_HugLLM"].Runner);
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmSessionMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()), Times.Once);
     }

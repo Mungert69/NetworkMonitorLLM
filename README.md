@@ -48,6 +48,15 @@ This codebase implements a **modular**, **multi-backend** Large Language Model (
 * **`OpenAIRunner`**:
   Handles OpenAI and HuggingFace chat completions (via flag), function/tool calls, and session history.
 
+* **`ByokRunnerFactory`**:
+  Builds an `OpenAIRunner` from the per-session `ByokLlmConfig` produced by
+  `NetworkMonitorService`. The worker validates the provider against
+  `ByokProviderCatalog`, rejects URLs outside the catalog, decrypts the key with
+  `ByokEncryptKey`/`Crypto:Byok`, and clones `MLParams` so the user's model and
+  token limits apply only to that session. Configure the same BYOK key material
+  on the worker as on the backend. Local providers (Ollama, LM Studio) are saved
+  without a key and receive no `Authorization` header.
+
 ---
 
 # Model Selection and Provider Configuration

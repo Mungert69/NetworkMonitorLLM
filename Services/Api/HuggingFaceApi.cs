@@ -79,7 +79,20 @@ public class HuggingFaceApi : ILLMApi
         _authToken = mlParams.LlmHFKey;
         _isXml = _mlParams.XmlFunctionParsing;
         //_httpClient.DefaultRequestHeaders.Add("api-key", _authToken);
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _authToken);
+        // Local OpenAI-compatible providers (Ollama, LM Studio) must not receive
+        // an empty bearer token, so only add the header when a key exists.
+        if (!string.IsNullOrWhiteSpace(_authToken))
+        {
+            try
+            {
+                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _authToken);
+            }
+            catch (FormatException)
+            {
+                // Do not include the token in the exception message.
+                throw new InvalidOperationException("The configured API key contains invalid header characters.");
+            }
+        }
         _apiUrl = mlParams.LlmHFUrl.TrimEnd();
         if (_apiUrl.Contains("api-inference"))
             _apiUrl = $"{mlParams.LlmHFUrl.TrimEnd('/')}/models/{_modelID}/v1/chat/completions";
@@ -89,6 +102,24 @@ public class HuggingFaceApi : ILLMApi
         _provider = HuggingFaceProviderResolver.Resolve(mlParams.LlmHfProvider, _apiUrl);
         _supportsProviderRouting = HuggingFaceProviderResolver.SupportsProviderRouting(_provider);
         _logger.LogInformation($"Initialized Hugging Face API with URL: {_apiUrl} using model id {_modelID} provider {HuggingFaceProviderResolver.Describe(_provider)} provider routing {(_supportsProviderRouting ? "enabled" : "disabled")}");
+    }
+
+    /// <summary>
+    /// Provider error bodies can echo request details. Strip the configured key
+    /// and common key patterns before logging, and cap the length.
+    /// </summary>
+    private string SanitizeProviderBody(string? body, int maxLength = 500)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return "";
+        var text = body;
+        if (!string.IsNullOrWhiteSpace(_authToken))
+        {
+            text = text.Replace(_authToken, "[redacted]", StringComparison.Ordinal);
+        }
+        text = Regex.Replace(text, @"\bsk-[A-Za-z0-9_\-]{8,}\b", "[redacted]");
+        text = text.Replace("\r", " ").Replace("\n", " ");
+        text = text.Trim();
+        return text.Length <= maxLength ? text : text[..maxLength] + "...(truncated)";
     }
 
     public string WrapFunctionResponse(string name, string funcStr)
@@ -225,10 +256,9 @@ public class HuggingFaceApi : ILLMApi
             _logger.LogError($"Exception in CreateCompletionAsync: {ex.Message}");
             if (!string.IsNullOrWhiteSpace(responseContent))
             {
-                var snippet = responseContent.Length > 2000
-                    ? responseContent.Substring(0, 2000) + "...(truncated)"
-                    : responseContent;
-                _logger.LogError("Raw provider response (truncated): {ResponseSnippet}", snippet);
+                _logger.LogError(
+                    "Raw provider response (truncated): {ResponseSnippet}",
+                    SanitizeProviderBody(responseContent, 2000));
             }
 
             // Create a ChatCompletionCreateResponse with error details
@@ -504,7 +534,11 @@ public class HuggingFaceApi : ILLMApi
                     if (!response.IsSuccessStatusCode)
                     {
                         string errorContent = await response.Content.ReadAsStringAsync();
-                        _logger.LogError($"Attempt {attempt}: Error {response.StatusCode}, Content: {errorContent}");
+                        _logger.LogError(
+                            "Attempt {Attempt}: Error {StatusCode}, Content: {Content}",
+                            attempt,
+                            response.StatusCode,
+                            SanitizeProviderBody(errorContent));
 
                         if (attempt < maxRetries)
                         {
