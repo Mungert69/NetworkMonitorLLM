@@ -98,7 +98,6 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
     private bool _useHF = false;
     private bool _createAudio = false;
     private bool _noThink = false;
-    private string _thinking = "";
 
     private HashSet<string> _ignoreParameters => LLMConfigFactory.IgnoreParameters;
 
@@ -141,7 +140,6 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         _mlParams = mlParams;
         bool enableAgentFlow = _mlParams.EnableAgentFlow;
         _noThink = _mlParams.LlmNoThink;
-        _thinking = useHF ? _mlParams.LlmThinking : _mlParams.LlmOpenAIThinking;
         _history = history;
         _historySequences.EnsureAligned(_history.Count);
         _queryCoordinator = queryCoordinator;

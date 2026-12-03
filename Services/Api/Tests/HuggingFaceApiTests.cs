@@ -24,7 +24,7 @@ public class HuggingFaceApiTests
         _mlParams = new MLParams
         {
             LlmHFModelVersion = "llama_3.2",
-            LlmTemp = "0.25",
+            LlmTemperature = 0.25,
             LlmHFModelID = "model",
             LlmHFKey = "key",
             LlmHFUrl = "https://example-hf",

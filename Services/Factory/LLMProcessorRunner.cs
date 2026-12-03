@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Globalization;
 using Betalgo.Ranul.OpenAI.ObjectModels.RequestModels;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -150,7 +151,7 @@ public class LLMProcessRunner : ILLMRunner, ILocalLlmContextProvider
         string reversePrompt = $"-r \"{_config.EOTToken}\" ";
         if (!string.IsNullOrEmpty(_config.EOMToken)) reversePrompt += $"-r \"{_config.EOMToken}\" ";
         startInfo.FileName = $"{mlParams.LlmModelPath}llama.cpp/llama-completion";
-        startInfo.Arguments = $" -c {mlParams.LlmCtxSize}  -m \"{mlParams.LlmModelPath + mlParams.LlmModelFileName}\" --prompt-cache \"{mlParams.LlmModelPath + contextFileName}\" --prompt-cache-ro -f \"{mlParams.LlmModelPath + promptName}\" {promptMode} {reversePrompt} {promptSuffix} --keep -1 --temp {mlParams.LlmTemp} -t {recommendedCpuCount} -tb {recommendedCpuCount} {promptPrefix}";
+        startInfo.Arguments = $" -c {mlParams.LlmCtxSize}  -m \"{mlParams.LlmModelPath + mlParams.LlmModelFileName}\" --prompt-cache \"{mlParams.LlmModelPath + contextFileName}\" --prompt-cache-ro -f \"{mlParams.LlmModelPath + promptName}\" {promptMode} {reversePrompt} {promptSuffix} --keep -1 --temp {mlParams.LlmTemperature?.ToString(CultureInfo.InvariantCulture) ?? "0.2"} -t {recommendedCpuCount} -tb {recommendedCpuCount} {promptPrefix}";
         _logger.LogInformation($"Running command : {startInfo.FileName}{startInfo.Arguments}");
         startInfo.UseShellExecute = false;
         startInfo.RedirectStandardInput = true;

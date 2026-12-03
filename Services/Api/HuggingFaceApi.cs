@@ -40,7 +40,6 @@ public class HuggingFaceApi : ILLMApi
     private readonly string _modelID;
     private readonly string _serviceID;
     private readonly bool _isXml;
-    private readonly float _temperature;
     private readonly MLParams _mlParams;
     private readonly LLMConfig _config;
     private readonly bool _supportsStructuredTools;
@@ -68,12 +67,6 @@ public class HuggingFaceApi : ILLMApi
         // A fixed HttpClient.Timeout here would override configured HfRequestTimeoutSeconds.
         _httpClient.Timeout = Timeout.InfiniteTimeSpan;
         _mlParams = mlParams;
-        if (!float.TryParse(_mlParams.LlmTemp, out float temperature))
-        {
-            _logger.LogWarning($"Invalid temperature value '{_mlParams.LlmTemp}', using default 0.1");
-            temperature = 0.3f; // Default value
-        }
-        _temperature = temperature;
         _modelVersion = mlParams.LlmHFModelVersion;
         _modelID = mlParams.LlmHFModelID;
         _authToken = mlParams.LlmHFKey;
@@ -296,52 +289,35 @@ public class HuggingFaceApi : ILLMApi
 
     private object BuildPayload(List<ChatMessage> messages, int maxTokens, object? toolsPayload, List<Dictionary<string, object?>>? structuredMessages)
     {
+        var hasTools = toolsPayload is System.Collections.IEnumerable tools && tools.Cast<object?>().Any();
+        var requestSettings = LlmRequestPolicy.Resolve(
+            _provider,
+            _modelID,
+            hasTools,
+            _mlParams.LlmReasoningEffort,
+            _mlParams.LlmTemperature,
+            _mlParams.LlmTopP);
+
         if (_supportsStructuredTools && structuredMessages != null)
         {
             var payloadDict = new Dictionary<string, object?>
             {
                 ["model"] = _modelID,
                 ["messages"] = structuredMessages,
-                ["max_tokens"] = maxTokens,
+                [requestSettings.UseMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = maxTokens,
                 ["stream"] = _isStream
             };
 
-            if (HuggingFaceProviderResolver.SupportsTemperature(_provider))
-            {
-                payloadDict["temperature"] = _temperature;
-            }
-
-            if (HuggingFaceProviderResolver.SupportsResponseFormatText(_provider))
-            {
-                payloadDict["response_format"] = new { type = "text" };
-            }
+            LlmRequestPolicy.ApplyTo(payloadDict, requestSettings);
 
             // The provider block is an OpenRouter routing hint. Other providers (Novita, Hugging Face)
             // reject the unknown field, so it is only sent when the provider supports it.
             AddProviderRouting(payloadDict);
 
-            var reasoningEffort = _mlParams.LlmThinking;
-            if (string.IsNullOrEmpty(reasoningEffort) &&
-                HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(_provider, _modelID))
-            {
-                // GPT-6 Luna only supports Chat Completions tool calls with
-                // reasoning disabled. An explicit expert setting still wins.
-                reasoningEffort = "none";
-            }
-            if (HuggingFaceProviderResolver.SupportsReasoningEffort(_provider) &&
-                !string.IsNullOrEmpty(reasoningEffort))
-            {
-                payloadDict["reasoning_effort"] = reasoningEffort;
-            }
-
-            if (toolsPayload is System.Collections.IEnumerable enumerable && enumerable.Cast<object?>().Any())
+            if (hasTools)
             {
                 payloadDict["tools"] = toolsPayload;
                 payloadDict["tool_choice"] = "auto";
-            }
-            else
-            {
-                payloadDict["tool_choice"] = "none";
             }
 
             return payloadDict;
@@ -357,25 +333,11 @@ public class HuggingFaceApi : ILLMApi
                     : m.Role?.ToString(),
                 content = FlattenContentForTextOnly(m)
             }).ToList(),
-            ["max_tokens"] = maxTokens,
+            [requestSettings.UseMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = maxTokens,
             ["stream"] = _isStream
         };
 
-        if (HuggingFaceProviderResolver.SupportsTemperature(_provider))
-        {
-            textPayload["temperature"] = _temperature;
-        }
-
-        if (HuggingFaceProviderResolver.SupportsResponseFormatText(_provider))
-        {
-            textPayload["response_format"] = new { type = "text" };
-        }
-
-        if (HuggingFaceProviderResolver.SupportsReasoningEffort(_provider))
-        {
-            textPayload["reasoning_effort"] = (string?)null;
-        }
-
+        LlmRequestPolicy.ApplyTo(textPayload, requestSettings);
         AddProviderRouting(textPayload);
 
         return textPayload;

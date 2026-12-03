@@ -305,18 +305,30 @@ namespace NetworkMonitor.LLM.Services
                 }).ToList();
             }
 
-            return new
+            var provider = HuggingFaceProviderResolver.Resolve(mlParams?.LlmHfProvider, mlParams?.LlmHFUrl);
+            var resolvedModel = string.IsNullOrWhiteSpace(model)
+                ? (mlParams?.LlmHFModelID ?? "gpt-6-luna")
+                : model;
+            var hasTools = tools is System.Collections.IEnumerable toolList && toolList.Cast<object?>().Any();
+            var requestSettings = LlmRequestPolicy.Resolve(
+                provider,
+                resolvedModel,
+                hasTools,
+                mlParams?.LlmReasoningEffort,
+                mlParams?.LlmTemperature,
+                mlParams?.LlmTopP);
+
+            var payload = new Dictionary<string, object?>
             {
-                model = string.IsNullOrWhiteSpace(model) ? "gpt-4o-mini" : model,
-                messages = msgWire,
-                temperature = mlParams?.LlmTemperature ?? 0.2,
-                top_p = mlParams?.LlmTopP ?? 1.0,
-                max_tokens = maxTokens,
-                stream = true,
-                tools,
-                tool_choice = tools is null ? "none" : "auto",
-                reasoning_effort = mlParams?.LlmThinking ?? null
+                ["model"] = resolvedModel,
+                ["messages"] = msgWire,
+                ["stream"] = true,
+                ["tools"] = tools,
+                ["tool_choice"] = tools is null ? "none" : "auto"
             };
+            payload[requestSettings.UseMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = maxTokens;
+            LlmRequestPolicy.ApplyTo(payload, requestSettings);
+            return payload;
         }
 
         private static List<MessageContent> ExtractMessageContents(ChatMessage message)

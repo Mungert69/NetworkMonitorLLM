@@ -52,12 +52,43 @@ This codebase implements a **modular**, **multi-backend** Large Language Model (
   Builds an `OpenAIRunner` from the per-session `ByokLlmConfig` produced by
   `NetworkMonitorService`. The worker validates the provider against
   `ByokProviderCatalog`, rejects URLs outside the catalog, decrypts the key with
-  `ByokEncryptKey`/`Crypto:Byok`, and clones `MLParams` so the user's model and
-  token limits apply only to that session. Configure the same BYOK key material
-  on the worker as on the backend. All catalogued providers are remote and
-  require an API key; the worker sends it as a bearer token. Anthropic is reached
-  through its OpenAI-compatibility endpoint, so the worker omits request fields
-  that layer rejects (`temperature`, `response_format`, `reasoning_effort`).
+  `ByokEncryptKey`/`Crypto:Byok`, and clones `MLParams` so the user's model,
+  token limits and request-tuning settings apply only to that session. Configure
+  the same BYOK key material on the worker as on the backend. All catalogued
+  providers are remote and require an API key; the worker sends it as a bearer
+  token. Anthropic is reached through its OpenAI-compatibility endpoint, so the
+  worker omits request fields that layer rejects (`temperature`,
+  `response_format`, `reasoning_effort`).
+
+### Request tuning
+
+Request tuning uses one logical model instead of transport-specific settings:
+
+```json
+"LlmReasoningEffort": "auto",
+"LlmTemperature": 0.3,
+"LlmTopP": 1.0
+```
+
+- `LlmReasoningEffort`: `auto`, `none`, `low`, `medium`, `high`, `xhigh` or `max`.
+- `LlmTemperature`: optional number; omitted when absent.
+- `LlmTopP`: optional number; omitted when absent.
+
+The old `LlmTemp`, `LlmThinking` and `LlmOpenAIThinking` keys are no longer read.
+Use the new keys above instead.
+
+`LlmRequestPolicy` maps those values to the fields the selected provider/model
+actually accepts. For example:
+
+- Anthropic omits `temperature`, `response_format` and `reasoning_effort`.
+- OpenAI GPT-6 Luna uses `reasoning_effort: none` for Chat Completions tools.
+- OpenAI GPT-6.2 Sol never receives `reasoning_effort: none`.
+- DeepSeek maps the logical level to its `thinking` and `reasoning_effort` pair.
+- OpenAI/OpenRouter use `max_completion_tokens`; other providers use `max_tokens`.
+
+BYOK sessions take `ReasoningEffort`, `Temperature` and `TopP` from the user's
+provider setup and apply them to that session. Formatting, function calling and
+tool-role behaviour remain expert-owned.
 
 ---
 
@@ -75,8 +106,10 @@ Key settings:
 {
   "LlmUseHF": false,
   "LlmProvider": "OpenAI",
-  "LlmGptModel": "gpt-5-mini",
-  "LlmOpenAIThinking": "none",
+  "LlmGptModel": "gpt-6-luna",
+  "LlmReasoningEffort": "auto",
+  "LlmTemperature": 0.3,
+  "LlmTopP": 1.0,
   "GptModelVersion": "gpt",
   "OpenAIApiKey": ".env",
   "LlmOpenAIUrl": ""
@@ -87,9 +120,14 @@ Notes:
 
 - If `LlmOpenAIUrl` is empty, the OpenAI SDK uses the default OpenAI base domain.
 - If `LlmOpenAIUrl` is set, only its **base domain** is used (the path is ignored).
-- `LlmOpenAIThinking` is sent as `reasoning_effort` on OpenAI-compatible
-  chat-completions requests. Keep it at `none` for GPT Luna 5.6 when tool
-  calling; use `LlmThinking` only for HugLLM/HuggingFace endpoints.
+- `LlmReasoningEffort` is the single logical level used by all runners:
+  `auto`, `none`, `low`, `medium`, `high`, `xhigh` or `max`.
+  `LlmRequestPolicy` maps it to the provider/model-specific field.
+- `LlmTemperature` and `LlmTopP` are optional. When absent they are omitted
+  from the request so the provider/model default applies.
+- GPT-6 Luna needs `reasoning_effort: none` for Chat Completions tool calls;
+  the policy applies that automatically when the level is `auto`. GPT-6.2 Sol
+  rejects `none`, so the policy maps it to `medium`.
 
 ## HugLLM (HF JSON schema)
 
@@ -100,10 +138,13 @@ Key settings:
 ```json
 {
   "LlmUseHF": true,
-  "LlmHFModelID": "mistralai/devstral-2512:free",
+  "LlmHFModelID": "deepseek/deepseek-v4.1-flash",
   "LlmHFKey": ".env:OPENROUTER_API_KEY",
   "LlmHFUrl": "https://openrouter.ai/api/v1/chat/completions",
-  "LlmHFModelVersion": "llama_3.2"
+  "LlmHFModelVersion": "llama_3.2",
+  "LlmReasoningEffort": "auto",
+  "LlmTemperature": 0.3,
+  "LlmTopP": 1.0
 }
 ```
 
@@ -111,6 +152,8 @@ Notes:
 
 - `LlmHFUrl` is used to derive the **base domain** for the HTTP client.
 - `LlmHFModelID` must be a model ID accepted by the HF/OpenRouter endpoint.
+- `LlmReasoningEffort`, `LlmTemperature` and `LlmTopP` use the same logical
+  settings as TurboLLM; `LlmRequestPolicy` adapts them to the upstream provider.
 - Set `LlmHFKey` to `.env:VARIABLE_NAME` to read any named secret from the
   configured `.env` file or process environment. `.env` remains supported and
   reads an environment variable named `LlmHFKey` for backwards compatibility.
@@ -120,18 +163,17 @@ Notes:
 The HuggingFace style API talks to several OpenAI compatible upstream providers.
 They accept different request fields, so the provider is resolved once at start up:
 
-- `LlmHfProvider` (optional) forces the provider: `OpenRouter`, `Novita`,
-  `HuggingFace`, `Unknown` or `Auto` (default).
+- `LlmHfProvider` (optional) forces the provider: `OpenAI`, `OpenRouter`,
+  `Novita`, `Anthropic`, `DeepSeek`, `Google`, `Groq`, `xAI`, `Mistral`,
+  `Together`, `HuggingFace`, `Unknown` or `Auto` (default).
 - When `Auto` is used (or the setting is missing) the provider is detected from
-  the host of `LlmHFUrl` (`openrouter.ai` → OpenRouter, `novita.ai` → Novita,
-  `huggingface.co` → Hugging Face).
+  the host of `LlmHFUrl`.
 
-The resolved provider decides whether the OpenRouter routing block
-(`"provider": { "sort": "price" }`) is included in the request payload. It is
-only sent to OpenRouter, because other providers (Novita) reject the unknown
-field. The block is applied to both the structured-tool payload and the
-text-only payload. The resolved provider and the routing decision are logged at
-start up.
+The resolved provider drives `LlmRequestPolicy`, which decides which reasoning,
+sampling and response-format fields are sent. It also decides whether the
+OpenRouter routing block (`"provider": { "sort": "price" }`) is included; that
+block is only sent to OpenRouter because other providers reject the unknown
+field.
 
 ## Provider Routing
 

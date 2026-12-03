@@ -113,9 +113,26 @@ public class OpenAIApi : ILLMApi
                 Model = _gptModel,
                 Tools = _stableTools
             };
-            if (!string.IsNullOrEmpty(_mlParams.LlmOpenAIThinking))
+
+            var requestSettings = LlmRequestPolicy.Resolve(
+                HuggingFaceProvider.OpenAI,
+                _gptModel,
+                _stableTools?.Any() == true,
+                _mlParams.LlmReasoningEffort,
+                _mlParams.LlmTemperature,
+                _mlParams.LlmTopP);
+
+            if (!string.IsNullOrEmpty(requestSettings.ReasoningEffort))
             {
-                chatCompletionCreateRequest.ReasoningEffort = _mlParams.LlmOpenAIThinking;
+                chatCompletionCreateRequest.ReasoningEffort = requestSettings.ReasoningEffort;
+            }
+            if (requestSettings.Temperature.HasValue)
+            {
+                chatCompletionCreateRequest.Temperature = (float)requestSettings.Temperature.Value;
+            }
+            if (requestSettings.TopP.HasValue)
+            {
+                chatCompletionCreateRequest.TopP = (float)requestSettings.TopP.Value;
             }
             var chatResponse = await _openAiService.ChatCompletion.CreateCompletion(chatCompletionCreateRequest);
             if (_isXml)

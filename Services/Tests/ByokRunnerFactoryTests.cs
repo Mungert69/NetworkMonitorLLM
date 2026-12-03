@@ -126,15 +126,21 @@ namespace NetworkMonitorLLM.Tests.Services
                 LlmUseToolRoleForFunctionResponses = false,
                 LlmUseHF = false,
                 LlmProvider = "OpenAI",
+                LlmReasoningEffort = "low",
+                LlmTemperature = 0.1,
+                LlmTopP = 0.5,
             };
             var byok = new ByokLlmConfig
             {
                 Provider = "groq",
-                Model = "llama-3.3-70b-versatile",
+                Model = "openai/gpt-oss-20b",
                 ChatCompletionsUrl = "https://api.groq.com/openai/v1/chat/completions",
                 EncryptedApiKey = AesOperation.EncryptString(KeyMaterial, "sk-groq-secret"),
                 SupportsFunctionCalling = true,
                 UseToolRoleForFunctionResponses = true,
+                ReasoningEffort = "high",
+                Temperature = 0.4,
+                TopP = 0.8,
             };
 
             var result = ByokRunnerFactory.BuildSessionParams(
@@ -143,8 +149,13 @@ namespace NetworkMonitorLLM.Tests.Services
 
             // BYOK owns the endpoint, model and key.
             Assert.Equal("https://api.groq.com/openai/v1/chat/completions", result.LlmHFUrl);
-            Assert.Equal("llama-3.3-70b-versatile", result.LlmHFModelID);
+            Assert.Equal("openai/gpt-oss-20b", result.LlmHFModelID);
             Assert.Equal("sk-groq-secret", result.LlmHFKey);
+
+            // The user's provider tuning wins over the expert defaults.
+            Assert.Equal("high", result.LlmReasoningEffort);
+            Assert.Equal(0.4, result.LlmTemperature);
+            Assert.Equal(0.8, result.LlmTopP);
 
             // Provider-specific request fields are resolved from the BYOK endpoint.
             Assert.Equal("Auto", result.LlmHfProvider);
@@ -161,6 +172,9 @@ namespace NetworkMonitorLLM.Tests.Services
             Assert.Equal("https://original.example.com", original.LlmHFUrl);
             Assert.Equal("original-key", original.LlmHFKey);
             Assert.Equal("original-model", original.LlmHFModelID);
+            Assert.Equal("low", original.LlmReasoningEffort);
+            Assert.Equal(0.1, original.LlmTemperature);
+            Assert.Equal(0.5, original.LlmTopP);
         }
 
         [Fact]

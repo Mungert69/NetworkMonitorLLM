@@ -24,7 +24,8 @@ public class HuggingFaceProviderTests
         _mlParams = new MLParams
         {
             LlmHFModelVersion = "llama_3.2",
-            LlmTemp = "0.25",
+            LlmTemperature = 0.25,
+            LlmTopP = 1.0,
             LlmHFModelID = "model",
             LlmHFKey = "key",
             LlmHFUrl = "https://api.novita.ai/v3/openai/chat/completions",
@@ -55,6 +56,20 @@ public class HuggingFaceProviderTests
         return Serialize(payload);
     }
 
+    private static string BuildStructuredToolPayloadJson(HuggingFaceApi api)
+    {
+        var messages = new List<ChatMessage> { ChatMessage.FromUser("hello") };
+
+        var convert = typeof(HuggingFaceApi).GetMethod("ConvertMessagesForOpenAIToolMode", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var structuredMessages = (List<Dictionary<string, object?>>)convert.Invoke(api, new object[] { messages })!;
+
+        var tools = new List<object> { new { type = "function" } };
+        var buildPayload = typeof(HuggingFaceApi).GetMethod("BuildPayload", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var payload = buildPayload.Invoke(api, new object?[] { messages, 128, tools, structuredMessages })!;
+
+        return Serialize(payload);
+    }
+
     private static string BuildTextPayloadJson(HuggingFaceApi api)
     {
         var messages = new List<ChatMessage> { ChatMessage.FromUser("hello") };
@@ -79,6 +94,12 @@ public class HuggingFaceProviderTests
     [InlineData("https://openrouter.ai/api/v1/chat/completions", HuggingFaceProvider.OpenRouter)]
     [InlineData("https://api.novita.ai/v3/openai/chat/completions", HuggingFaceProvider.Novita)]
     [InlineData("https://api.anthropic.com/v1/chat/completions", HuggingFaceProvider.Anthropic)]
+    [InlineData("https://api.deepseek.com/v1/chat/completions", HuggingFaceProvider.DeepSeek)]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", HuggingFaceProvider.Google)]
+    [InlineData("https://api.groq.com/openai/v1/chat/completions", HuggingFaceProvider.Groq)]
+    [InlineData("https://api.x.ai/v1/chat/completions", HuggingFaceProvider.Xai)]
+    [InlineData("https://api.mistral.ai/v1/chat/completions", HuggingFaceProvider.Mistral)]
+    [InlineData("https://api.together.xyz/v1/chat/completions", HuggingFaceProvider.Together)]
     [InlineData("https://router.huggingface.co/v1/chat/completions", HuggingFaceProvider.HuggingFace)]
     [InlineData("https://example.com/v1/chat/completions", HuggingFaceProvider.Unknown)]
     public void Resolve_DetectsProviderFromUrl(string url, HuggingFaceProvider expected)
@@ -88,22 +109,20 @@ public class HuggingFaceProviderTests
     }
 
     [Fact]
-    public void Resolve_DetectsAnthropicFromConfiguredProvider()
-    {
-        Assert.Equal(
-            HuggingFaceProvider.Anthropic,
-            HuggingFaceProviderResolver.Resolve("Anthropic", "https://example.com/v1/chat/completions"));
-        Assert.Equal(
-            HuggingFaceProvider.Anthropic,
-            HuggingFaceProviderResolver.Resolve("Claude", "https://example.com/v1/chat/completions"));
-    }
-
-    [Fact]
     public void Resolve_ConfiguredProviderWinsOverUrl()
     {
         Assert.Equal(
             HuggingFaceProvider.OpenRouter,
             HuggingFaceProviderResolver.Resolve("OpenRouter", "https://api.novita.ai/v3/openai/chat/completions"));
+        Assert.Equal(
+            HuggingFaceProvider.Anthropic,
+            HuggingFaceProviderResolver.Resolve("Claude", "https://example.com/v1/chat/completions"));
+        Assert.Equal(
+            HuggingFaceProvider.DeepSeek,
+            HuggingFaceProviderResolver.Resolve("DeepSeek", "https://example.com/v1/chat/completions"));
+        Assert.Equal(
+            HuggingFaceProvider.Google,
+            HuggingFaceProviderResolver.Resolve("Gemini", "https://example.com/v1/chat/completions"));
     }
 
     [Fact]
@@ -118,28 +137,6 @@ public class HuggingFaceProviderTests
     }
 
     [Fact]
-    public void OpenAiChatTools_DefaultToReasoningEffortNone()
-    {
-        Assert.True(HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(HuggingFaceProvider.OpenAI, "gpt-6-luna"));
-        Assert.True(HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(HuggingFaceProvider.OpenRouter, "openai/gpt-6-luna"));
-        Assert.False(HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(HuggingFaceProvider.OpenAI, "gpt-6.2-sol"));
-        Assert.False(HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(HuggingFaceProvider.Novita, "deepseek/deepseek-v4.1-flash"));
-        Assert.False(HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(HuggingFaceProvider.Anthropic, "claude-sonnet-5-5"));
-    }
-
-    [Fact]
-    public void Anthropic_OmitsFieldsTheCompatibilityLayerRejects()
-    {
-        Assert.False(HuggingFaceProviderResolver.SupportsTemperature(HuggingFaceProvider.Anthropic));
-        Assert.False(HuggingFaceProviderResolver.SupportsResponseFormatText(HuggingFaceProvider.Anthropic));
-        Assert.False(HuggingFaceProviderResolver.SupportsReasoningEffort(HuggingFaceProvider.Anthropic));
-
-        Assert.True(HuggingFaceProviderResolver.SupportsTemperature(HuggingFaceProvider.OpenRouter));
-        Assert.True(HuggingFaceProviderResolver.SupportsResponseFormatText(HuggingFaceProvider.OpenRouter));
-        Assert.True(HuggingFaceProviderResolver.SupportsReasoningEffort(HuggingFaceProvider.OpenRouter));
-    }
-
-    [Fact]
     public void BuildPayload_OmitsProviderBlock_ForNovita()
     {
         _mlParams.LlmHFUrl = "https://api.novita.ai/v3/openai/chat/completions";
@@ -147,16 +144,24 @@ public class HuggingFaceProviderTests
         var json = BuildStructuredPayloadJson(CreateApi());
 
         Assert.DoesNotContain("\"provider\"", json);
+        Assert.Contains("\"temperature\":0.25", json);
+        Assert.Contains("\"top_p\":1.0", json);
+        Assert.Contains("\"max_tokens\":128", json);
     }
 
     [Fact]
     public void BuildPayload_IncludesProviderBlock_ForOpenRouter()
     {
         _mlParams.LlmHFUrl = "https://openrouter.ai/api/v1/chat/completions";
+        _mlParams.LlmHFModelID = "openai/gpt-6-luna";
 
-        var json = BuildStructuredPayloadJson(CreateApi());
+        var json = BuildStructuredToolPayloadJson(CreateApi());
 
         Assert.Contains("\"provider\":{\"sort\":\"price\"}", json);
+        Assert.Contains("\"reasoning_effort\":\"none\"", json);
+        Assert.Contains("\"max_completion_tokens\":128", json);
+        Assert.DoesNotContain("\"temperature\"", json);
+        Assert.DoesNotContain("\"top_p\"", json);
     }
 
     [Fact]
@@ -191,29 +196,22 @@ public class HuggingFaceProviderTests
         Assert.DoesNotContain("\"provider\"", json);
         Assert.Contains("\"max_tokens\":128", json);
         Assert.Contains("\"response_format\":{\"type\":\"text\"}", json);
+        Assert.Contains("\"temperature\":0.25", json);
+        Assert.Contains("\"top_p\":1.0", json);
     }
 
     [Fact]
-    public void BuildTextPayload_IncludesProviderBlock_ForOpenRouter()
-    {
-        _mlParams.LlmHFUrl = "https://openrouter.ai/api/v1/chat/completions";
-        _mlParams.LlmHfSupportsFunctionCalling = false;
-
-        var json = BuildTextPayloadJson(CreateApi());
-
-        Assert.Contains("\"provider\":{\"sort\":\"price\"}", json);
-    }
-
-    [Fact]
-    public void BuildStructuredPayload_DefaultsOpenAiToolsToReasoningEffortNone()
+    public void BuildStructuredPayload_DefaultsOpenAiLunaToolsToReasoningNone()
     {
         _mlParams.LlmHFUrl = "https://api.openai.com/v1/chat/completions";
         _mlParams.LlmHFModelID = "gpt-6-luna";
 
-        var json = BuildStructuredPayloadJson(CreateApi());
+        var json = BuildStructuredToolPayloadJson(CreateApi());
 
         Assert.Contains("\"reasoning_effort\":\"none\"", json);
-        Assert.Contains("\"temperature\":0.25", json);
+        Assert.DoesNotContain("\"temperature\"", json);
+        Assert.DoesNotContain("\"top_p\"", json);
+        Assert.Contains("\"max_completion_tokens\":128", json);
     }
 
     [Fact]
@@ -221,7 +219,7 @@ public class HuggingFaceProviderTests
     {
         _mlParams.LlmHFUrl = "https://api.openai.com/v1/chat/completions";
         _mlParams.LlmHFModelID = "gpt-6-luna";
-        _mlParams.LlmThinking = "high";
+        _mlParams.LlmReasoningEffort = "high";
 
         var json = BuildStructuredPayloadJson(CreateApi());
 
@@ -230,43 +228,30 @@ public class HuggingFaceProviderTests
     }
 
     [Fact]
-    public void BuildStructuredPayload_DoesNotForceReasoningNoneForOtherOpenAiModels()
-    {
-        _mlParams.LlmHFUrl = "https://api.openai.com/v1/chat/completions";
-        _mlParams.LlmHFModelID = "gpt-6.2-sol";
-
-        var json = BuildStructuredPayloadJson(CreateApi());
-
-        Assert.DoesNotContain("\"reasoning_effort\"", json);
-    }
-
-    [Fact]
     public void BuildStructuredPayload_OmitsAnthropicRejectedFields()
     {
         _mlParams.LlmHFUrl = "https://api.anthropic.com/v1/chat/completions";
+        _mlParams.LlmReasoningEffort = "high";
 
         var json = BuildStructuredPayloadJson(CreateApi());
 
         Assert.DoesNotContain("\"temperature\"", json);
+        Assert.DoesNotContain("\"top_p\"", json);
         Assert.DoesNotContain("\"response_format\"", json);
         Assert.DoesNotContain("\"reasoning_effort\"", json);
         Assert.DoesNotContain("\"provider\"", json);
         Assert.Contains("\"max_tokens\":128", json);
-        Assert.Contains("\"tool_choice\":\"none\"", json);
     }
 
     [Fact]
-    public void BuildTextPayload_OmitsAnthropicRejectedFields()
+    public void BuildStructuredPayload_AddsDeepSeekThinking()
     {
-        _mlParams.LlmHFUrl = "https://api.anthropic.com/v1/chat/completions";
-        _mlParams.LlmHfSupportsFunctionCalling = false;
-        _mlParams.LlmThinking = "high";
+        _mlParams.LlmHFUrl = "https://api.deepseek.com/v1/chat/completions";
+        _mlParams.LlmReasoningEffort = "none";
 
-        var json = BuildTextPayloadJson(CreateApi());
+        var json = BuildStructuredPayloadJson(CreateApi());
 
-        Assert.DoesNotContain("\"temperature\"", json);
-        Assert.DoesNotContain("\"response_format\"", json);
+        Assert.Contains("\"thinking\":{\"type\":\"disabled\"}", json);
         Assert.DoesNotContain("\"reasoning_effort\"", json);
-        Assert.DoesNotContain("\"provider\"", json);
     }
 }

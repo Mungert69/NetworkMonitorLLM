@@ -78,6 +78,12 @@ public class ByokRunnerFactory : LLMRunnerFactoryBase
         byokParams.LlmHFModelID = string.IsNullOrWhiteSpace(byok.Model) ? provider.DefaultModel : byok.Model;
         byokParams.LlmHFKey = apiKey;
 
+        // The user's BYOK session owns request tuning for their provider. Formatting,
+        // function-calling and tool-role behaviour still come from the expert.
+        byokParams.LlmReasoningEffort = LlmReasoningEfforts.Normalize(byok.ReasoningEffort);
+        byokParams.LlmTemperature = byok.Temperature;
+        byokParams.LlmTopP = byok.TopP;
+
         // The upstream provider decides which provider-specific request fields
         // are valid. Resolve it from the BYOK endpoint rather than inheriting
         // the expert's provider setting.

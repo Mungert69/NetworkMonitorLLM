@@ -27,7 +27,7 @@ public class LLMApiFactoryTests
             LlmHFModelID = "hf-model",
             LlmHFKey = "key",
             LlmHFUrl = "https://example",
-            LlmTemp = "0.1",
+            LlmTemperature = 0.1,
             LlmGptModel = "custom",
             NoNShot = true
         };

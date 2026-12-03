@@ -24,6 +24,24 @@ public enum HuggingFaceProvider
     /// <summary>Anthropic Claude via the OpenAI compatibility layer (https://api.anthropic.com/v1).</summary>
     Anthropic,
 
+    /// <summary>DeepSeek (https://api.deepseek.com).</summary>
+    DeepSeek,
+
+    /// <summary>Google Gemini OpenAI compatibility endpoint.</summary>
+    Google,
+
+    /// <summary>Groq (https://api.groq.com).</summary>
+    Groq,
+
+    /// <summary>xAI / Grok (https://api.x.ai).</summary>
+    Xai,
+
+    /// <summary>Mistral (https://api.mistral.ai).</summary>
+    Mistral,
+
+    /// <summary>Together AI (https://api.together.xyz).</summary>
+    Together,
+
     /// <summary>Hugging Face inference endpoints (https://huggingface.co / api-inference).</summary>
     HuggingFace
 }
@@ -60,54 +78,6 @@ public static class HuggingFaceProviderResolver
         return provider == HuggingFaceProvider.OpenRouter;
     }
 
-    /// <summary>
-    /// Anthropic's compatibility layer rejects temperature values below 1 on
-    /// Claude 4.7 and later, so the field must be omitted entirely.
-    /// </summary>
-    public static bool SupportsTemperature(HuggingFaceProvider provider)
-    {
-        return provider != HuggingFaceProvider.Anthropic;
-    }
-
-    /// <summary>
-    /// Anthropic only accepts response_format json_schema with strict=true.
-    /// The generic { type = "text" } field returns a 400, so omit it.
-    /// </summary>
-    public static bool SupportsResponseFormatText(HuggingFaceProvider provider)
-    {
-        return provider != HuggingFaceProvider.Anthropic;
-    }
-
-    /// <summary>
-    /// Anthropic ignores reasoning_effort, so do not send the field.
-    /// </summary>
-    public static bool SupportsReasoningEffort(HuggingFaceProvider provider)
-    {
-        return provider != HuggingFaceProvider.Anthropic;
-    }
-
-    /// <summary>
-    /// OpenAI's GPT-6 Luna supports Chat Completions function calling only when
-    /// reasoning_effort is "none". When the expert has not configured a thinking
-    /// level, force "none" so tool calls keep working. OpenRouter may route to the
-    /// same model, so it gets the same default.
-    /// </summary>
-    public static bool RequiresNoReasoningEffortForChatTools(HuggingFaceProvider provider, string? modelId)
-    {
-        if (string.IsNullOrWhiteSpace(modelId))
-        {
-            return false;
-        }
-
-        var model = modelId.Trim();
-        return provider switch
-        {
-            HuggingFaceProvider.OpenAI => model.StartsWith("gpt-6-luna", StringComparison.OrdinalIgnoreCase),
-            HuggingFaceProvider.OpenRouter => model.StartsWith("openai/gpt-6-luna", StringComparison.OrdinalIgnoreCase),
-            _ => false
-        };
-    }
-
     public static string Describe(HuggingFaceProvider provider)
     {
         return provider switch
@@ -116,6 +86,12 @@ public static class HuggingFaceProviderResolver
             HuggingFaceProvider.OpenRouter => "OpenRouter",
             HuggingFaceProvider.Novita => "Novita",
             HuggingFaceProvider.Anthropic => "Anthropic",
+            HuggingFaceProvider.DeepSeek => "DeepSeek",
+            HuggingFaceProvider.Google => "Google",
+            HuggingFaceProvider.Groq => "Groq",
+            HuggingFaceProvider.Xai => "xAI",
+            HuggingFaceProvider.Mistral => "Mistral",
+            HuggingFaceProvider.Together => "Together",
             HuggingFaceProvider.HuggingFace => "HuggingFace",
             _ => "Unknown"
         };
@@ -155,6 +131,40 @@ public static class HuggingFaceProviderResolver
             return HuggingFaceProvider.Anthropic;
         }
 
+        if (trimmed.Equals("DeepSeek", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.DeepSeek;
+        }
+
+        if (trimmed.Equals("Google", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.Google;
+        }
+
+        if (trimmed.Equals("Groq", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.Groq;
+        }
+
+        if (trimmed.Equals("xAI", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Xai", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Grok", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.Xai;
+        }
+
+        if (trimmed.Equals("Mistral", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.Mistral;
+        }
+
+        if (trimmed.Equals("Together", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Together AI", StringComparison.OrdinalIgnoreCase))
+        {
+            return HuggingFaceProvider.Together;
+        }
+
         if (trimmed.Equals("HuggingFace", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("Hugging Face", StringComparison.OrdinalIgnoreCase))
         {
@@ -185,6 +195,12 @@ public static class HuggingFaceProviderResolver
             if (lowered.Contains("api.openai.com")) return HuggingFaceProvider.OpenAI;
             if (lowered.Contains("novita.ai")) return HuggingFaceProvider.Novita;
             if (lowered.Contains("api.anthropic.com") || lowered.Contains("anthropic.com")) return HuggingFaceProvider.Anthropic;
+            if (lowered.Contains("api.deepseek.com") || lowered.Contains("deepseek.com")) return HuggingFaceProvider.DeepSeek;
+            if (lowered.Contains("generativelanguage.googleapis.com")) return HuggingFaceProvider.Google;
+            if (lowered.Contains("api.groq.com")) return HuggingFaceProvider.Groq;
+            if (lowered.Contains("api.x.ai") || lowered.Contains("x.ai")) return HuggingFaceProvider.Xai;
+            if (lowered.Contains("api.mistral.ai") || lowered.Contains("mistral.ai")) return HuggingFaceProvider.Mistral;
+            if (lowered.Contains("api.together.xyz") || lowered.Contains("together.xyz")) return HuggingFaceProvider.Together;
             if (lowered.Contains("huggingface.co") || lowered.Contains("api-inference")) return HuggingFaceProvider.HuggingFace;
             return HuggingFaceProvider.Unknown;
         }
@@ -210,6 +226,41 @@ public static class HuggingFaceProviderResolver
             host.EndsWith(".anthropic.com", StringComparison.Ordinal))
         {
             return HuggingFaceProvider.Anthropic;
+        }
+
+        if (host.Equals("api.deepseek.com", StringComparison.Ordinal) ||
+            host.EndsWith(".deepseek.com", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.DeepSeek;
+        }
+
+        if (host.Equals("generativelanguage.googleapis.com", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.Google;
+        }
+
+        if (host.Equals("api.groq.com", StringComparison.Ordinal) ||
+            host.EndsWith(".groq.com", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.Groq;
+        }
+
+        if (host.Equals("api.x.ai", StringComparison.Ordinal) ||
+            host.EndsWith(".x.ai", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.Xai;
+        }
+
+        if (host.Equals("api.mistral.ai", StringComparison.Ordinal) ||
+            host.EndsWith(".mistral.ai", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.Mistral;
+        }
+
+        if (host.Equals("api.together.xyz", StringComparison.Ordinal) ||
+            host.EndsWith(".together.xyz", StringComparison.Ordinal))
+        {
+            return HuggingFaceProvider.Together;
         }
 
         if (host.Equals("huggingface.co", StringComparison.Ordinal) || host.EndsWith(".huggingface.co", StringComparison.Ordinal))
