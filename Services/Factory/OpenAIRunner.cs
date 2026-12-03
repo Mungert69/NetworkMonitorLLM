@@ -39,6 +39,10 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
     private OpenAIService _openAiService; // Interface to interact with OpenAI
 
     private SemaphoreSlim _openAIRunnerSemaphore;
+    // Function responses can arrive while the original tool-call request is
+    // still completing. Serialize work per runner instance so the pending-call
+    // registration and history updates are not raced by the response path.
+    private readonly SemaphoreSlim _runnerLock = new(1, 1);
     private List<ChatMessage> _history;
     private HistorySequenceState _historySequences = new();
     private ConcurrentDictionary<string, ChatMessage> _pendingFunctionCalls = new ConcurrentDictionary<string, ChatMessage>();
@@ -334,10 +338,13 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         _logger.LogDebug($"\nFrom FunctionState : {serviceObj.GetFunctionStateString()}\n\nReceived INPUT -> \n\n {serviceObj.UserInput} \n\n");
 
 
+        await _runnerLock.WaitAsync();
+        bool sharedSemaphoreAcquired = false;
         try
         {
             LoadChanged?.Invoke(1, _type);
             await _openAIRunnerSemaphore.WaitAsync();
+            sharedSemaphoreAcquired = true;
 
             // Retrieve or initialize the conversation history
             var localHistory = new List<ChatMessage>();
@@ -441,7 +448,11 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         }
         finally
         {
-            try { _openAIRunnerSemaphore.Release(); } catch { /* best effort */ }
+            if (sharedSemaphoreAcquired)
+            {
+                try { _openAIRunnerSemaphore.Release(); } catch { /* best effort */ }
+            }
+            try { _runnerLock.Release(); } catch { /* best effort */ }
             _isStateReady = true;
             LoadChanged?.Invoke(-1, _type);
         }
@@ -752,7 +763,12 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
                 await _responseProcessor.ProcessLLMOutput(responseServiceObj);
             }
 
-            _logger.LogWarning($"No pending function call found for Message ID: {serviceObj.MessageID}");
+            _logger.LogWarning(
+                "No pending function call found for Message ID: {MessageID}. RootMessageID: {RootMessageID}. FunctionCallId: {FunctionCallId}. Pending IDs: {PendingIds}",
+                serviceObj.MessageID,
+                serviceObj.RootMessageID,
+                serviceObj.FunctionCallId,
+                string.Join(",", _pendingFunctionCalls.Keys));
         }
 
         if (isComplete) return localHistory;
