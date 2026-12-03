@@ -119,6 +119,13 @@ namespace NetworkMonitorLLM.Tests.Services
                 LlmHFUrl = "https://original.example.com",
                 LlmHFKey = "original-key",
                 LlmHFModelID = "original-model",
+                LlmHFModelVersion = "llama_3.2",
+                XmlFunctionParsing = true,
+                LlmHfProvider = "Novita",
+                LlmHfSupportsFunctionCalling = false,
+                LlmUseToolRoleForFunctionResponses = false,
+                LlmUseHF = false,
+                LlmProvider = "OpenAI",
             };
             var byok = new ByokLlmConfig
             {
@@ -134,15 +141,21 @@ namespace NetworkMonitorLLM.Tests.Services
                 CreateProvider(original),
                 CreateServiceObj(byok));
 
-            Assert.True(result.LlmUseHF);
-            Assert.Equal("HuggingFace", result.LlmProvider);
+            // BYOK owns the endpoint, model and key.
             Assert.Equal("https://api.groq.com/openai/v1/chat/completions", result.LlmHFUrl);
             Assert.Equal("llama-3.3-70b-versatile", result.LlmHFModelID);
             Assert.Equal("sk-groq-secret", result.LlmHFKey);
-            Assert.Equal("gpt", result.LlmHFModelVersion);
-            Assert.Equal("Unknown", result.LlmHfProvider);
-            Assert.True(result.LlmHfSupportsFunctionCalling);
-            Assert.True(result.LlmUseToolRoleForFunctionResponses);
+
+            // Provider-specific request fields are resolved from the BYOK endpoint.
+            Assert.Equal("Auto", result.LlmHfProvider);
+
+            // Everything else stays as the expert configured it in appsettings.
+            Assert.Equal("llama_3.2", result.LlmHFModelVersion);
+            Assert.True(result.XmlFunctionParsing);
+            Assert.False(result.LlmHfSupportsFunctionCalling);
+            Assert.False(result.LlmUseToolRoleForFunctionResponses);
+            Assert.False(result.LlmUseHF);
+            Assert.Equal("OpenAI", result.LlmProvider);
 
             // The shared configuration must not be mutated by a session.
             Assert.Equal("https://original.example.com", original.LlmHFUrl);
