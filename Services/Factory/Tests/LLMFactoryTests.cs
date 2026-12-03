@@ -260,6 +260,46 @@ public class LLMFactoryTests
         Assert.Equal(4, hfSemaphore.CurrentCount);
     }
 
+    [Fact]
+    public void SeedHistoryForSession_PopulatesCacheAndReturnsMetadataOnce()
+    {
+        var source = new HistoryDisplayName
+        {
+            SessionId = "source_user_TurboLLM",
+            Name = "Copied chat",
+            UserId = "user",
+            LlmType = "ByokLLM",
+            StartUnixTime = 123,
+            History = new List<ChatMessage>
+            {
+                ChatMessage.FromUser("hello"),
+                ChatMessage.FromAssistant("hi"),
+            },
+            HistorySequences = new List<long> { 4, 7 },
+            NextHistorySequence = 9,
+        };
+
+        _factory.SeedHistoryForSession("target_user_ByokLLM", source);
+
+        var histories = (ConcurrentDictionary<string, List<ChatMessage>>)typeof(LLMFactory)
+            .GetField("_sessionHistories", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(_factory)!;
+        var sequences = (ConcurrentDictionary<string, HistorySequenceState>)typeof(LLMFactory)
+            .GetField("_sessionHistorySequences", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(_factory)!;
+
+        Assert.Equal(2, histories["target_user_ByokLLM"].Count);
+        Assert.Equal(new long[] { 4, 7 }, sequences["target_user_ByokLLM"].Sequences);
+        Assert.Equal(9L, sequences["target_user_ByokLLM"].NextSequence);
+
+        var displayName = _factory.GetSeededHistoryDisplayName("target_user_ByokLLM");
+        Assert.NotNull(displayName);
+        Assert.Equal("Copied chat", displayName!.Name);
+        Assert.Equal("ByokLLM", displayName.LlmType);
+        Assert.Equal("user", displayName.UserId);
+        Assert.Null(_factory.GetSeededHistoryDisplayName("target_user_ByokLLM"));
+    }
+
     private sealed class StubRunner : ILLMRunner
     {
         public StubRunner(string type) => Type = type;

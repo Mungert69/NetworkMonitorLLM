@@ -32,6 +32,8 @@ public interface ILLMFactory
     Task SaveHistoryForSessionAsync(string sessionId);
     Task SendHistoryDisplayNames(LLMServiceObj serviceObj);
     Task<ConcurrentDictionary<string, Session>> LoadAllSessionsAsync();
+    void SeedHistoryForSession(string targetSessionId, HistoryDisplayName source);
+    HistoryDisplayName? GetSeededHistoryDisplayName(string targetSessionId);
 }
 
 public interface ILocalLlmContextProvider
@@ -66,6 +68,7 @@ public class LLMFactory : ILLMFactory
 
     private readonly ConcurrentDictionary<string, List<ChatMessage>> _sessionHistories = new();
     private readonly ConcurrentDictionary<string, HistorySequenceState> _sessionHistorySequences = new();
+    private readonly ConcurrentDictionary<string, HistoryDisplayName> _seededHistoryDisplayNames = new();
 
     public LLMFactory(ILogger<LLMFactory> logger, IServiceProvider serviceProvider, IHistoryStorage historyStorage, ILocalLlmSessionStore localLlmSessionStore, ILLMResponseProcessor responseProcessor, ICpuUsageMonitor cpuUsageMonitor, IQueryCoordinator queryCoordinator, SystemParams systemParams)
     {
@@ -256,6 +259,41 @@ public class LLMFactory : ILLMFactory
             _logger.LogError($" Error : Ca not save sesssion for sessionId {sessionId}. Error was : {e.Message}");
         }
 
+    }
+
+    /// <summary>
+    /// Seeds the in-memory history for a runner session that has not been
+    /// created yet. The history has already been copied and persisted by
+    /// <see cref="ISessionHistoryHandoff"/>; this method only owns the
+    /// factory's per-session cache and sequence state.
+    /// </summary>
+    public void SeedHistoryForSession(string targetSessionId, HistoryDisplayName source)
+    {
+        if (string.IsNullOrWhiteSpace(targetSessionId) || source == null) return;
+
+        var history = new List<ChatMessage>(source.History ?? new List<ChatMessage>());
+        _sessionHistories[targetSessionId] = history;
+
+        var sequences = new HistorySequenceState();
+        sequences.Initialize(source.HistorySequences, source.NextHistorySequence, history.Count);
+        _sessionHistorySequences[targetSessionId] = sequences;
+
+        _seededHistoryDisplayNames[targetSessionId] = new HistoryDisplayName
+        {
+            Name = source.Name,
+            SessionId = targetSessionId,
+            LlmType = source.LlmType,
+            UserId = source.UserId,
+            StartUnixTime = source.StartUnixTime,
+        };
+    }
+
+    public HistoryDisplayName? GetSeededHistoryDisplayName(string targetSessionId)
+    {
+        return !string.IsNullOrWhiteSpace(targetSessionId)
+            && _seededHistoryDisplayNames.TryRemove(targetSessionId, out var displayName)
+                ? displayName
+                : null;
     }
 
     public async Task DeleteHistoryForSessionAsync(string fullSessionId, LLMServiceObj serviceObj)

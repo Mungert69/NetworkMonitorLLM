@@ -332,7 +332,14 @@ public class LLMServiceTests
         var provider = new Mock<IServiceProvider>();
         provider.Setup(p => p.GetService(It.IsAny<Type>())).Returns((object?)null);
 
-        return new LLMService(logger, rabbitRepo, systemParams, mlParams, provider.Object, factory);
+        return new LLMService(
+            logger,
+            rabbitRepo,
+            systemParams,
+            mlParams,
+            provider.Object,
+            factory,
+            Mock.Of<ISessionHistoryHandoff>());
     }
 
     private static ConcurrentDictionary<string, Session> GetSessions(LLMService service)

@@ -139,6 +139,7 @@ namespace NetworkMonitor.LLM
             services.AddSingleton<ILLMFactory, LLMFactory>();
             services.AddSingleton<IHistoryStorage, RedisHistoryStorage>();
             services.AddSingleton<ILocalLlmSessionStore, LocalLlmSessionStore>();
+            services.AddSingleton<ISessionHistoryHandoff, SessionHistoryHandoff>();
             services.AddSingleton(_cancellationTokenSource);
             services.Configure<HostOptions>(s => s.ShutdownTimeout = TimeSpan.FromSeconds(30));
             services.AddSingleton<CpuUsageMonitor>();

@@ -45,6 +45,7 @@ public class LLMService : ILLMService
 };
     private readonly IServiceProvider _serviceProvider;
     private readonly IRabbitRepo _rabbitRepo;
+    private readonly ISessionHistoryHandoff _historyHandoff;
     private ILLMFactory _llmFactory;
 
     private MLParams _mlParams;
@@ -53,7 +54,7 @@ public class LLMService : ILLMService
     private ConcurrentDictionary<string, Session> _sessions = new ConcurrentDictionary<string, Session>();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionStartLocks = new();
 
-    public LLMService(ILogger<LLMService> logger, IRabbitRepo rabbitRepo, SystemParams systemParams, MLParams mlParams, IServiceProvider serviceProvider, ILLMFactory llmFactory)
+    public LLMService(ILogger<LLMService> logger, IRabbitRepo rabbitRepo, SystemParams systemParams, MLParams mlParams, IServiceProvider serviceProvider, ILLMFactory llmFactory, ISessionHistoryHandoff historyHandoff)
     {
 
         _serviceProvider = serviceProvider;
@@ -62,6 +63,7 @@ public class LLMService : ILLMService
         _serviceID = systemParams.ServiceID!;
         _logger = logger;
         _llmFactory = llmFactory;
+        _historyHandoff = historyHandoff;
 
     }
 
@@ -110,6 +112,10 @@ public class LLMService : ILLMService
 
 
                 bool exists = _sessions.TryGetValue(llmServiceObj.SessionId, out var checkSession);
+                if (!exists && !string.IsNullOrWhiteSpace(llmServiceObj.HistoryFromSessionId))
+                {
+                    await TrySeedHistoryFromSessionAsync(llmServiceObj);
+                }
                 //bool isSwapLLMType = false;
                 bool isRunnerNull = checkSession == null || checkSession.Runner == null || string.IsNullOrEmpty(checkSession?.Runner?.Type);
 
@@ -174,14 +180,15 @@ public class LLMService : ILLMService
                             Runner = runner,
                             FullSessionId = llmServiceObj.SessionId,
                             Byok = byokConfig,
-                            HistoryDisplayName = new HistoryDisplayName
-                            {
-                                StartUnixTime = llmServiceObj.GetClientStartUnixTime(),
-                                SessionId = llmServiceObj.SessionId,
-                                Name = "",
-                                LlmType = llmServiceObj.LLMRunnerType,
-                                UserId = llmServiceObj.UserInfo?.UserID!
-                            }
+                            HistoryDisplayName = _llmFactory.GetSeededHistoryDisplayName(llmServiceObj.SessionId)
+                                ?? new HistoryDisplayName
+                                {
+                                    StartUnixTime = llmServiceObj.GetClientStartUnixTime(),
+                                    SessionId = llmServiceObj.SessionId,
+                                    Name = "",
+                                    LlmType = llmServiceObj.LLMRunnerType,
+                                    UserId = llmServiceObj.UserInfo?.UserID!
+                                }
                         };
                     }
                     else
@@ -233,6 +240,38 @@ public class LLMService : ILLMService
 
     }
 
+
+    private async Task TrySeedHistoryFromSessionAsync(LLMServiceObj llmServiceObj)
+    {
+        var sourceSessionId = llmServiceObj.HistoryFromSessionId;
+        try
+        {
+            // The source may still live only in this worker's in-memory cache if
+            // its last save failed. Flush it before the handoff reads storage.
+            await _llmFactory.SaveHistoryForSessionAsync(sourceSessionId);
+
+            var copied = await _historyHandoff.CopyAsync(
+                sourceSessionId,
+                llmServiceObj.SessionId,
+                llmServiceObj.LLMRunnerType,
+                llmServiceObj.UserInfo?.UserID ?? string.Empty);
+
+            if (copied != null)
+            {
+                _llmFactory.SeedHistoryForSession(llmServiceObj.SessionId, copied);
+            }
+        }
+        catch (Exception e)
+        {
+            // A failed handoff must not stop the new runner from starting. The
+            // user keeps their original session and the target starts empty.
+            _logger.LogWarning(
+                e,
+                "Could not hand off history from {SourceSessionId} to {TargetSessionId}. Starting target with empty history.",
+                sourceSessionId,
+                llmServiceObj.SessionId);
+        }
+    }
 
     public async Task<ResultObj> RemoveAllSessionIdProcesses(LLMServiceObj llmServiceObj)
     {
