@@ -54,8 +54,8 @@ This codebase implements a **modular**, **multi-backend** Large Language Model (
   `ByokProviderCatalog`, rejects URLs outside the catalog, decrypts the key with
   `ByokEncryptKey`/`Crypto:Byok`, and clones `MLParams` so the user's model and
   token limits apply only to that session. Configure the same BYOK key material
-  on the worker as on the backend. Local providers (Ollama, LM Studio) are saved
-  without a key and receive no `Authorization` header.
+  on the worker as on the backend. All catalogued providers are remote and
+  require an API key; the worker sends it as a bearer token.
 
 ---
 

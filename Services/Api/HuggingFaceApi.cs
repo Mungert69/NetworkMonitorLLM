@@ -79,8 +79,7 @@ public class HuggingFaceApi : ILLMApi
         _authToken = mlParams.LlmHFKey;
         _isXml = _mlParams.XmlFunctionParsing;
         //_httpClient.DefaultRequestHeaders.Add("api-key", _authToken);
-        // Local OpenAI-compatible providers (Ollama, LM Studio) must not receive
-        // an empty bearer token, so only add the header when a key exists.
+        // Only send a bearer token when the provider has a key.
         if (!string.IsNullOrWhiteSpace(_authToken))
         {
             try

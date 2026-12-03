@@ -178,23 +178,5 @@ namespace NetworkMonitorLLM.Tests.Services
 
             Assert.Equal("deepseek-chat", result.LlmHFModelID);
         }
-
-        [Fact]
-        public void BuildSessionParams_LocalProviderUsesEmptyKey()
-        {
-            var byok = new ByokLlmConfig
-            {
-                Provider = "ollama",
-                Model = "llama3.1",
-                ChatCompletionsUrl = "http://localhost:11434/v1/chat/completions",
-                EncryptedApiKey = "",
-            };
-
-            var result = ByokRunnerFactory.BuildSessionParams(CreateProvider(), CreateServiceObj(byok));
-
-            Assert.Equal("", result.LlmHFKey);
-            Assert.Equal("http://localhost:11434/v1/chat/completions", result.LlmHFUrl);
-            Assert.Equal("llama3.1", result.LlmHFModelID);
-        }
     }
 }
