@@ -176,7 +176,7 @@ namespace NetworkMonitorLLM.Tests.Services
 
             var result = ByokRunnerFactory.BuildSessionParams(CreateProvider(), CreateServiceObj(byok));
 
-            Assert.Equal("deepseek-chat", result.LlmHFModelID);
+            Assert.Equal("deepseek-flash", result.LlmHFModelID);
         }
     }
 }

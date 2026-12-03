@@ -303,18 +303,35 @@ public class HuggingFaceApi : ILLMApi
                 ["model"] = _modelID,
                 ["messages"] = structuredMessages,
                 ["max_tokens"] = maxTokens,
-                ["stream"] = _isStream,
-                ["temperature"] = _temperature,
-                ["response_format"] = new { type = "text" }
+                ["stream"] = _isStream
             };
+
+            if (HuggingFaceProviderResolver.SupportsTemperature(_provider))
+            {
+                payloadDict["temperature"] = _temperature;
+            }
+
+            if (HuggingFaceProviderResolver.SupportsResponseFormatText(_provider))
+            {
+                payloadDict["response_format"] = new { type = "text" };
+            }
 
             // The provider block is an OpenRouter routing hint. Other providers (Novita, Hugging Face)
             // reject the unknown field, so it is only sent when the provider supports it.
             AddProviderRouting(payloadDict);
 
-            if (!string.IsNullOrEmpty(_mlParams.LlmThinking))
+            var reasoningEffort = _mlParams.LlmThinking;
+            if (string.IsNullOrEmpty(reasoningEffort) &&
+                HuggingFaceProviderResolver.RequiresNoReasoningEffortForChatTools(_provider, _modelID))
             {
-                payloadDict["reasoning_effort"] = _mlParams.LlmThinking;
+                // GPT-6 Luna only supports Chat Completions tool calls with
+                // reasoning disabled. An explicit expert setting still wins.
+                reasoningEffort = "none";
+            }
+            if (HuggingFaceProviderResolver.SupportsReasoningEffort(_provider) &&
+                !string.IsNullOrEmpty(reasoningEffort))
+            {
+                payloadDict["reasoning_effort"] = reasoningEffort;
             }
 
             if (toolsPayload is System.Collections.IEnumerable enumerable && enumerable.Cast<object?>().Any())
@@ -341,11 +358,23 @@ public class HuggingFaceApi : ILLMApi
                 content = FlattenContentForTextOnly(m)
             }).ToList(),
             ["max_tokens"] = maxTokens,
-            ["stream"] = _isStream,
-            ["temperature"] = _temperature,
-            ["response_format"] = new { type = "text" },
-            ["reasoning_effort"] = (string?)null
+            ["stream"] = _isStream
         };
+
+        if (HuggingFaceProviderResolver.SupportsTemperature(_provider))
+        {
+            textPayload["temperature"] = _temperature;
+        }
+
+        if (HuggingFaceProviderResolver.SupportsResponseFormatText(_provider))
+        {
+            textPayload["response_format"] = new { type = "text" };
+        }
+
+        if (HuggingFaceProviderResolver.SupportsReasoningEffort(_provider))
+        {
+            textPayload["reasoning_effort"] = (string?)null;
+        }
 
         AddProviderRouting(textPayload);
 

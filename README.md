@@ -55,7 +55,9 @@ This codebase implements a **modular**, **multi-backend** Large Language Model (
   `ByokEncryptKey`/`Crypto:Byok`, and clones `MLParams` so the user's model and
   token limits apply only to that session. Configure the same BYOK key material
   on the worker as on the backend. All catalogued providers are remote and
-  require an API key; the worker sends it as a bearer token.
+  require an API key; the worker sends it as a bearer token. Anthropic is reached
+  through its OpenAI-compatibility endpoint, so the worker omits request fields
+  that layer rejects (`temperature`, `response_format`, `reasoning_effort`).
 
 ---
 
