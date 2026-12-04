@@ -32,6 +32,9 @@
 		},
 		{
 			"path": "../NetworkMonitorPayment"
+		},
+		{
+			"path": "../FreeNetworkMonitor"
 		}
 	],
 	"settings": {
