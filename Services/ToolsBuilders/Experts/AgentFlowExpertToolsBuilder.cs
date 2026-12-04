@@ -143,7 +143,7 @@ Template (minimal scan flow):
             sb.AppendLine(functionsJson);
             sb.AppendLine("```");
             sb.AppendLine();
-            sb.AppendLine("### Agenic-Flow Graph JSON Schema");
+            sb.AppendLine("### Agentic-Flow Graph JSON Schema");
             sb.AppendLine("```json");
             sb.AppendLine(AgentGraphSchema.Value);
             sb.AppendLine("```");

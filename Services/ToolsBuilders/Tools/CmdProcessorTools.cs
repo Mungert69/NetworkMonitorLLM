@@ -149,7 +149,7 @@ public class CmdProcessorTools
         return new FunctionDefinition
         {
             Name = "run_cmd_processor",
-            Description = "Run a previously added cmd processor on a given agent. After running the cmd processor give the user the full output, do not summerize it",
+            Description = "Run a previously added cmd processor on a given agent. After running the cmd processor give the user the full output, do not summarize it",
             Parameters = new PropertyDefinition
             {
                 Type = "object",

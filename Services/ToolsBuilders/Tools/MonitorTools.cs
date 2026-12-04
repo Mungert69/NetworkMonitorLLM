@@ -101,7 +101,7 @@ public class MonitorTools
         return new FunctionDefinition
         {
             Name = "edit_host",
-            Description = "Edit or Delete a existing host's monitoring configuration. This function allows you to modify the monitoring settings of a host that has already been added or delete a host. For example, to edit the host with address 'test.com' and change the endpoint to 'icmp', you would specify {'address':'test.com', 'endpoint':'icmp'}. To delete a host {'address':'test.com', 'hidden':'true'}. ",
+            Description = "Edit or delete an existing host's monitoring configuration. This function allows you to modify the monitoring settings of a host that has already been added or delete a host. For example, to edit the host with address 'test.com' and change the endpoint to 'icmp', you would specify {'address':'test.com', 'endpoint':'icmp'}. To delete a host {'address':'test.com', 'hidden':'true'}. ",
             Parameters = new PropertyDefinition
             {
                 Type = "object",

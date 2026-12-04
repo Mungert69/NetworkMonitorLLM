@@ -178,7 +178,7 @@ public class ExpertTools
         return new FunctionDefinition
         {
             Name = "call_agent_flow_expert",
-            Description = "Communicate a request to an Agent Flow expert that designs Agenic-Flow graph JSON files. Use this to build or revise agent flow JSON for a given goal. The expert returns only JSON.",
+            Description = "Communicate a request to an Agent Flow expert that designs Agentic-Flow graph JSON files. Use this to build or revise agent flow JSON for a given goal. The expert returns only JSON.",
             Parameters = new PropertyDefinition
             {
                 Type = "object",

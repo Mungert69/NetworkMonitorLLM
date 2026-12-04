@@ -21,7 +21,7 @@ public class CommonTools
         return new FunctionDefinition
         {
             Name = "get_user_info",
-            Description = $"Get user information. Set detail_response true to get the following user information : current_time, logged_in (are they logged in) email, name, account_type, email_verified, disabled_email_alerts (will they receive email alerts), host_limit (how many hosts can they add), turbo_llm_tokens (the number of tokens available for chats messages when talking to you, if the user requires more tokens than the daily topup then direct them to upgrade at [Subscription]({AppConstants.FrontendUrl}/subscription)",
+            Description = $"Get user information. Always returns current_time and logged_in, plus email when the user is logged in. Set detail_response true to also return name when available, account_type, email_verified, disabled_email_alerts (true means email alerts are disabled), host_limit (the total number of hosts the account can add), turbo_llm_tokens (remaining tokens when using TurboLLM; the daily allowance refreshes daily)",
             Parameters = new PropertyDefinition
             {
                 Type = "object",
@@ -100,7 +100,7 @@ public class CommonTools
         return new FunctionDefinition
         {
             Name = "get_agents",
-            Description = "Retrieve a list of monitoring agent details. Call this to give the user a list of agents to choose from. Note the agents with the users email address in the strings are the user's local agents used for local network tasks. The other agents (Scanner - EU etc.) are internet based agents. If a local agent is not available direct the user to install any of the agents from this page : https://freenetworkmonitor.click/download ",
+            Description = $"Retrieve a list of monitoring agent details. Call this to give the user a list of agents to choose from. Note the agents with the users email address in the strings are the user's local agents used for local network tasks. The other agents (Scanner - EU etc.) are internet based agents. If a local agent is not available direct the user to install any of the agents from this page : {AppConstants.FrontendUrl}/download ",
             Parameters = new PropertyDefinition
             {
                 Type = "object",
