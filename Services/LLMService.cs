@@ -166,10 +166,15 @@ public class LLMService : ILLMService
                         return llmServiceObj;
                     }
 
-                    string extraMessage = llmServiceObj.LLMRunnerType == "TestLLM"
-                        ? $" , this can take up to {_mlParams.LlmSystemPromptTimeout} seconds..."
-                        : "";
-                    await SetResultMessageAsync(llmServiceObj, $"Starting {llmServiceObj.LLMRunnerType} {GetDisplayName(_serviceID)} Expert{extraMessage}", true, "llmServiceMessage", true);
+                    // Startup notifications are intentionally suppressed. They are
+                    // delivered to chat clients as </llm-success> snackbars, and with
+                    // one per expert in the chain they are pure noise. The functional
+                    // readiness handshake is the separate "llmServiceStarted" publish
+                    // below, which must stay.
+                    //string extraMessage = llmServiceObj.LLMRunnerType == "TestLLM"
+                    //    ? $" , this can take up to {_mlParams.LlmSystemPromptTimeout} seconds..."
+                    //    : "";
+                    //await SetResultMessageAsync(llmServiceObj, $"Starting {llmServiceObj.LLMRunnerType} {GetDisplayName(_serviceID)} Expert{extraMessage}", true, "llmServiceMessage", true);
 
                     await runner.StartProcess(llmServiceObj);
                     // Only add a new session if it does not exist

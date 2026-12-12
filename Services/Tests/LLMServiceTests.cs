@@ -72,7 +72,9 @@ public class LLMServiceTests
         var sessions = GetSessions(service);
         Assert.True(sessions.ContainsKey("sess_TurboLLM"));
 
-        rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()), Times.Once);
+        // Startup notifications are suppressed; only the functional started
+        // handshake is published.
+        rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()), Times.Never);
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceStarted", request, It.IsAny<string>()), Times.Once);
     }
 
@@ -109,12 +111,14 @@ public class LLMServiceTests
                 It.Is<LLMServiceObj>(o => o.Byok == null),
                 It.IsAny<string>()),
             Times.Once);
+        // Startup notifications are suppressed, so no llmServiceMessage is
+        // published (and therefore no ciphertext can leak through one).
         rabbit.Verify(
             r => r.PublishAsync<LLMServiceObj>(
                 "llmServiceMessage",
                 It.Is<LLMServiceObj>(o => o.Byok == null),
                 It.IsAny<string>()),
-            Times.Once);
+            Times.Never);
 
         // The session retains the encrypted config for runner recreation.
         var session = GetSessions(service)["byok_ByokLLM"];
