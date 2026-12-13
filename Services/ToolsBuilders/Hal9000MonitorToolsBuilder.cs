@@ -31,6 +31,7 @@ public class Hal9000MonitorToolsBuilder : MonitorToolsBuilder
             "call_penetration_flow",
             "call_cmd_processor_builder_flow",
             "execute_query_faq",
+            "execute_query_content",
             "execute_query_securitybooks",
             "run_busybox_command"
 

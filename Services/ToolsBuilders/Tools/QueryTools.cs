@@ -160,6 +160,7 @@ For pure follow-up calls, query_text may be empty if anchor/filter parameters ar
             Description = @"
 Search the local FAQ/help content (content index, question lane).
 Use this for product help, usage guidance, and general support knowledge.
+Results include metadata.title and metadata.url. Cite the URL when you use the answer.
 This function does not use the public internet.
 ",
             Parameters = new PropertyDefinition
@@ -173,7 +174,41 @@ This function does not use the public internet.
                         Description = "Natural-language query for FAQ/help content."
                     },
                     ["vector_search_mode"] = BuildVectorSearchModeProperty(
-                        "Embedding lane to search: content, question, or summary. Use content unless you have a specific reason."),
+                        "Accepted for compatibility. The FAQ lane uses the question embedding."),
+                    ["top_k"] = new PropertyDefinition
+                    {
+                        Type = "number",
+                        Description = "Optional number of results to return."
+                    }
+                },
+                Required = new List<string> { "query_text", "vector_search_mode" }
+            }
+        };
+    }
+
+    public static FunctionDefinition BuildContentQueryFunction()
+    {
+        return new FunctionDefinition
+        {
+            Name = "execute_query_content",
+            Description = @"
+Search the local site content index (content) for docs, library guides, articles and blog posts.
+Use summary mode for page-level results and content mode for section-level detail.
+Results include metadata.title, metadata.url, metadata.type and metadata.related_ids. Cite the URL when you use the content.
+This function does not use the public internet.
+",
+            Parameters = new PropertyDefinition
+            {
+                Type = "object",
+                Properties = new Dictionary<string, PropertyDefinition>
+                {
+                    ["query_text"] = new PropertyDefinition
+                    {
+                        Type = "string",
+                        Description = "Natural-language query for site documentation, library guides, articles or blog content."
+                    },
+                    ["vector_search_mode"] = BuildVectorSearchModeProperty(
+                        "summary for page-level results; content for section-level detail."),
                     ["top_k"] = new PropertyDefinition
                     {
                         Type = "number",

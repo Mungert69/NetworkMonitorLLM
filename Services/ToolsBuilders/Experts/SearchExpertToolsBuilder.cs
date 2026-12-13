@@ -17,6 +17,7 @@ namespace NetworkMonitor.LLM.Services
         private readonly FunctionDefinition fn_run_search_web;
         private readonly FunctionDefinition fn_run_crawl_page;
         private readonly FunctionDefinition fn_execute_query_faq;
+        private readonly FunctionDefinition fn_execute_query_content;
         private readonly FunctionDefinition fn_execute_query_mitre;
         private readonly FunctionDefinition fn_execute_query_securitybooks;
         private readonly FunctionDefinition fn_execute_query_quantumbooks;
@@ -28,6 +29,7 @@ namespace NetworkMonitor.LLM.Services
             fn_run_crawl_page = SearchTools.BuildCrawlPageFunction();
 
             fn_execute_query_faq = QueryTools.BuildFaqQueryFunction();
+            fn_execute_query_content = QueryTools.BuildContentQueryFunction();
             fn_execute_query_mitre = QueryTools.BuildMitreQueryFunction();
             fn_execute_query_securitybooks = QueryTools.BuildSecurityBooksQueryFunction();
             fn_execute_query_quantumbooks = QueryTools.BuildQuantumBooksQueryFunction();
@@ -38,6 +40,7 @@ namespace NetworkMonitor.LLM.Services
                     new ToolDefinition() { Function = fn_run_search_web, Type = "function" },
                     new ToolDefinition() { Function = fn_run_crawl_page, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_faq, Type = "function" },
+                    new ToolDefinition() { Function = fn_execute_query_content, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_mitre, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_securitybooks, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_quantumbooks, Type = "function" }
@@ -57,11 +60,12 @@ Key Responsibilities:
 3. Use web-first (`run_search_web`, `run_crawl_page`) for broad, unknown, open-ended, or current-events requests.
 4. Use local typed RAG only when intent is clear:
    - `execute_query_faq` for product/help/how-to support content,
+   - `execute_query_content` for docs, library guides, articles and blog content (summary mode for page-level, content mode for sections),
    - `execute_query_mitre` for ATT&CK tactics/techniques/detection/mitigation context,
    - `execute_query_securitybooks` or `execute_query_quantumbooks` for explicit deep technical book-grounded requests.
 5. Treat book indices as precision lanes, not discovery lanes; avoid broad repeated pulls.
 6. If the first lane is insufficient, switch lane once (local to web, or web to local) rather than looping.
-7. Always cite web sources (URLs) and indicate uncertainties.
+7. Always cite web sources (URLs) and local metadata.url values when you use a local result. Indicate uncertainties.
 
 Function Usage:
 1. Web Search: Use `run_search_web` to conduct Google searches.
