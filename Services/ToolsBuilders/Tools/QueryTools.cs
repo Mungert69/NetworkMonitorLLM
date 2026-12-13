@@ -158,7 +158,7 @@ For pure follow-up calls, query_text may be empty if anchor/filter parameters ar
         {
             Name = "execute_query_faq",
             Description = @"
-Search the local FAQ/help index only (documents).
+Search the local FAQ/help content (content index, question lane).
 Use this for product help, usage guidance, and general support knowledge.
 This function does not use the public internet.
 ",
