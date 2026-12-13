@@ -18,6 +18,7 @@ namespace NetworkMonitor.LLM.Services
         private readonly FunctionDefinition fn_run_crawl_page;
         private readonly FunctionDefinition fn_execute_query_faq;
         private readonly FunctionDefinition fn_execute_query_content;
+        private readonly FunctionDefinition fn_get_content;
         private readonly FunctionDefinition fn_execute_query_mitre;
         private readonly FunctionDefinition fn_execute_query_securitybooks;
         private readonly FunctionDefinition fn_execute_query_quantumbooks;
@@ -30,6 +31,7 @@ namespace NetworkMonitor.LLM.Services
 
             fn_execute_query_faq = QueryTools.BuildFaqQueryFunction();
             fn_execute_query_content = QueryTools.BuildContentQueryFunction();
+            fn_get_content = QueryTools.BuildGetContentFunction();
             fn_execute_query_mitre = QueryTools.BuildMitreQueryFunction();
             fn_execute_query_securitybooks = QueryTools.BuildSecurityBooksQueryFunction();
             fn_execute_query_quantumbooks = QueryTools.BuildQuantumBooksQueryFunction();
@@ -41,6 +43,7 @@ namespace NetworkMonitor.LLM.Services
                     new ToolDefinition() { Function = fn_run_crawl_page, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_faq, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_content, Type = "function" },
+                    new ToolDefinition() { Function = fn_get_content, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_mitre, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_securitybooks, Type = "function" },
                     new ToolDefinition() { Function = fn_execute_query_quantumbooks, Type = "function" }
@@ -61,6 +64,7 @@ Key Responsibilities:
 4. Use local typed RAG only when intent is clear:
    - `execute_query_faq` for product/help/how-to support content,
    - `execute_query_content` for docs, library guides, articles and blog content (summary mode for page-level, content mode for sections),
+   - `get_content` to load an exact record by metadata.id when you need its full text or related_ids,
    - `execute_query_mitre` for ATT&CK tactics/techniques/detection/mitigation context,
    - `execute_query_securitybooks` or `execute_query_quantumbooks` for explicit deep technical book-grounded requests.
 5. Treat book indices as precision lanes, not discovery lanes; avoid broad repeated pulls.

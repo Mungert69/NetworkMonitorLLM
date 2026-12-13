@@ -220,6 +220,38 @@ This function does not use the public internet.
         };
     }
 
+    public static FunctionDefinition BuildGetContentFunction()
+    {
+        return new FunctionDefinition
+        {
+            Name = "get_content",
+            Description = @"
+Load a specific site content record from the content index by id.
+Use the id from metadata.id or metadata.doc_id in a prior content or FAQ result.
+Returns the title, URL, summary/body and related_ids. Cite metadata.url.
+This function does not use the public internet.
+",
+            Parameters = new PropertyDefinition
+            {
+                Type = "object",
+                Properties = new Dictionary<string, PropertyDefinition>
+                {
+                    ["filter_doc_id"] = new PropertyDefinition
+                    {
+                        Type = "string",
+                        Description = "Required. The content id from metadata.id or metadata.doc_id."
+                    },
+                    ["top_k"] = new PropertyDefinition
+                    {
+                        Type = "number",
+                        Description = "Optional number of records to return. Defaults to 1."
+                    }
+                },
+                Required = new List<string> { "filter_doc_id" }
+            }
+        };
+    }
+
     public static FunctionDefinition BuildMitreQueryFunction()
     {
         return new FunctionDefinition

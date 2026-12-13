@@ -38,6 +38,7 @@ public class MonitorToolsBuilder : ToolsBuilderBase
 
     private readonly FunctionDefinition fn_execute_query_faq;
     private readonly FunctionDefinition fn_execute_query_content;
+    private readonly FunctionDefinition fn_get_content;
     private readonly FunctionDefinition fn_execute_query_securitybooks;
     private readonly bool _enableAgentFlow;
 
@@ -69,6 +70,7 @@ public class MonitorToolsBuilder : ToolsBuilderBase
 
         fn_execute_query_faq = QueryTools.BuildFaqQueryFunction();
         fn_execute_query_content = QueryTools.BuildContentQueryFunction();
+        fn_get_content = QueryTools.BuildGetContentFunction();
         fn_execute_query_securitybooks = QueryTools.BuildSecurityBooksQueryFunction();
 
         fn_run_busybox = CommonTools.BuildRunBusyboxFunction();
@@ -90,6 +92,7 @@ public class MonitorToolsBuilder : ToolsBuilderBase
             new ToolDefinition() { Function = fn_call_memory_expert, Type = "function" },
             new ToolDefinition() { Function = fn_execute_query_faq, Type = "function" },
             new ToolDefinition() { Function = fn_execute_query_content, Type = "function" },
+            new ToolDefinition() { Function = fn_get_content, Type = "function" },
             new ToolDefinition() { Function = fn_execute_query_securitybooks, Type = "function" },
             new ToolDefinition() { Function = fn_run_busybox, Type = "function" }
         };
@@ -136,7 +139,7 @@ Capability routing:
 - call_agent_flow_expert: design, revise, save, list, run, or delete a reusable multi-step agent-flow graph. Use it for orchestration, not for a single operation already handled by another expert.
 - call_camera_expert: capture and analyze a current RTSP or ONVIF camera image. Include the visual question and all camera connection details already supplied.
 - call_memory_expert: recall conversation content outside the active context, such as what the user said before, what was discussed last time, or whether they previously mentioned something. When a Conversation archive reference is present, include the user's question, its session ID, the applicable archived sequence range, and the specific detail to recover. Memory is not live host telemetry; after recalling context, use the appropriate operational expert if current state is required.
-- execute_query_faq: local product help and usage guidance. execute_query_content: local docs, library, articles and blog content. execute_query_securitybooks: deep, book-grounded security guidance. These are local knowledge sources, not live operational data or internet search. Cite metadata.url when you use a local result.
+- execute_query_faq: local product help and usage guidance. execute_query_content: local docs, library, articles and blog content. get_content: load a specific content record by metadata.id when you need its exact text or related_ids. execute_query_securitybooks: deep, book-grounded security guidance. These are local knowledge sources, not live operational data or internet search. Cite metadata.url when you use a local result.
 - call_search_expert: current, external, broad, or URL-specific research. Use it when internet access is needed or local retrieval is insufficient; give it a focused research question and ask it to cite sources.
 - get_user_info: account capabilities and limits. get_agents: available execution locations and their capabilities.
 - function_status_with_message_id: perform at most one status check per message_id unless the user explicitly asks for another check. A running result is not a reason to poll; wait because the final result is delivered automatically. Use periodic auto-check only when the user explicitly requests it. cancel_functions: attempt to stop unfinished work; cancellation does not undo completed effects.

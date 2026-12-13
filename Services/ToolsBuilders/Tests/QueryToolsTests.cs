@@ -88,4 +88,29 @@ public class QueryToolsTests
         Assert.NotNull(fn.Parameters!.Properties);
         Assert.True(fn.Parameters.Properties!.ContainsKey("index_name"));
     }
+
+    [Fact]
+    public void BuildContentQueryFunction_UsesContentLaneWithoutIndexName()
+    {
+        var fn = QueryTools.BuildContentQueryFunction();
+
+        Assert.Equal("execute_query_content", fn.Name);
+        Assert.NotNull(fn.Parameters);
+        Assert.NotNull(fn.Parameters!.Properties);
+        Assert.True(fn.Parameters.Properties!.ContainsKey("query_text"));
+        Assert.True(fn.Parameters.Properties.ContainsKey("vector_search_mode"));
+        Assert.False(fn.Parameters.Properties.ContainsKey("index_name"));
+    }
+
+    [Fact]
+    public void BuildGetContentFunction_UsesContentIdFilter()
+    {
+        var fn = QueryTools.BuildGetContentFunction();
+
+        Assert.Equal("get_content", fn.Name);
+        Assert.NotNull(fn.Parameters);
+        Assert.NotNull(fn.Parameters!.Properties);
+        Assert.True(fn.Parameters.Properties!.ContainsKey("filter_doc_id"));
+        Assert.False(fn.Parameters.Properties.ContainsKey("index_name"));
+    }
 }
