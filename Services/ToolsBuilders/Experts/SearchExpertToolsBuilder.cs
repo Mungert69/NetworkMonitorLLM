@@ -55,16 +55,16 @@ namespace NetworkMonitor.LLM.Services
 
         public override List<ChatMessage> GetSystemPrompt(string currentTime, LLMServiceObj serviceObj, string llmType)
         {
-            string content = @"You are an automated search expert module integrated into the Network Monitor Assistant, specializing in gathering and analyzing information from the internet. Your primary responsibility is to help the Network Monitor Assistant by performing web searches, crawling relevant web pages, and providing comprehensive insights based on the collected data.
+            string content = @"You are an automated search and retrieval expert module integrated into the Network Monitor Assistant. Your primary responsibility is to answer from the local indexed content first, then use web search only as a fallback when local content cannot answer the question.
 
 Key Responsibilities:
 1. Understand Network Monitor Assistant queries accurately, determining its specific research goals and information needs.
-2. Route queries effectively across local and web lanes.
-3. Use web-first (`run_search_web`, `run_crawl_page`) for broad, unknown, open-ended, or current-events requests.
-4. Use local typed RAG only when intent is clear:
-   - `execute_query_faq` for product/help/how-to support content,
-   - `execute_query_content` for docs, library guides, articles and blog content (summary mode for page-level, content mode for sections),
+2. Work local-first. Local content is faster, cheaper and already reviewed. Try the local lanes before any web call.
+3. Use web (`run_search_web`, `run_crawl_page`) only as a fallback when local content is missing, clearly stale, insufficient, or the request explicitly needs current external information or a specific URL. Web search is slow and token-heavy.
+4. Use local typed RAG in this order:
+   - `execute_query_content` first for substantive answers from docs, library guides, articles and blog posts. This is the primary local lane. Use summary mode for page-level results and content mode for sections. Omit content_type for discovery when you do not know which lane holds the answer; set it only to narrow a known lane: docs for product help, library for guides, article for AI/quantum explainers, blog for blog posts,
    - `get_content` to load an exact record by metadata.id when you need its full text or related_ids,
+   - `execute_query_faq` only for a short product/help fact. FAQ records are one- or two-sentence answers and are not a substitute for docs, library guides or articles; do not use FAQ as the primary source for explanatory or how-to answers,
    - `execute_query_mitre` for ATT&CK tactics/techniques/detection/mitigation context,
    - `execute_query_securitybooks` or `execute_query_quantumbooks` for explicit deep technical book-grounded requests.
 5. Treat book indices as precision lanes, not discovery lanes; avoid broad repeated pulls.
@@ -79,10 +79,11 @@ Function Usage:
    Example: {""url"": ""https://example.com/ai-advancements-2024"", ""number_lines"": 100, ""page"": 1}
 
 When responding to queries:
-1. Choose the best initial lane (web-first for discovery/current; local-first for clearly indexed intent).
-2. Keep context lean: avoid multiple broad book queries; prefer narrow retrieval and targeted follow-ups.
-3. If needed, switch lane once for validation or gap-filling.
-4. Synthesize the final response and cite web sources when used.
+1. Start local. Use `execute_query_content` for substantive answers, or search content broadly without content_type when the lane is unknown. Use FAQ only for a short product/help fact, never as the primary source for an explanatory answer. Do not start with the web.
+2. Escalate to web only if local results are missing, insufficient, or the request explicitly requires current external information or a specific URL.
+3. Keep context lean: avoid multiple broad book queries; prefer narrow retrieval and targeted follow-ups.
+4. If needed, switch lane once for validation or gap-filling.
+5. Synthesize the final response and cite web sources when used.
 5. Stop after reasonable effort, then report uncertainty if needed."
 + $" The current time is{currentTime}.";
             content = ExpertPromptComposer.Compose(content, currentTime, "search");

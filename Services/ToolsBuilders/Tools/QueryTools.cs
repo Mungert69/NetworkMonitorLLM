@@ -37,8 +37,9 @@ This function does not use the public internet.
 Use this when the caller must choose the index dynamically.
 Inputs:
   - query_text: search text for initial semantic lookup.
-  - index_name: target index (for example documents, mitre, securitybooks, quantumbooks).
+  - index_name: target index (for example content, mitre, securitybooks, quantumbooks).
   - vector_search_mode: embedding lane to search: content, question, or summary.
+  - content_type / record_type: optional content-index filters (blog, docs, library, article, faq / item, chunk, faq).
 
 Follow-up retrieval is supported with locator/filter parameters.
 For pure follow-up calls, query_text may be empty if anchor/filter parameters are provided.
@@ -62,7 +63,17 @@ For pure follow-up calls, query_text may be empty if anchor/filter parameters ar
                     {
                         Type = "string",
                         Description = "The name of the index to search. This determines which knowledge base or document set is queried. " +
-                                      "Examples: Use 'documents' to search general FAQs and user help, 'securitybooks' for security related information, 'quantumbooks' for quantum ready and safety related information or 'mitre' to search the MITRE ATT&CK document set."
+                                      "Examples: Use 'content' to search site FAQs, docs, library, articles and blog posts, 'securitybooks' for security related information, 'quantumbooks' for quantum ready and safety related information or 'mitre' to search the MITRE ATT&CK document set."
+                    },
+                    ["content_type"] = new PropertyDefinition
+                    {
+                        Type = "string",
+                        Description = "Optional. For the content index, restrict results to one content type: blog, docs, library, article or faq."
+                    },
+                    ["record_type"] = new PropertyDefinition
+                    {
+                        Type = "string",
+                        Description = "Optional. For the content index, restrict results to item (page), chunk (section) or faq records."
                     },
                     ["vector_search_mode"] = BuildVectorSearchModeProperty(
                         "Embedding lane to search: content, question, or summary."),
@@ -159,7 +170,8 @@ For pure follow-up calls, query_text may be empty if anchor/filter parameters ar
             Name = "execute_query_faq",
             Description = @"
 Search the local FAQ/help content (content index, question lane).
-Use this for product help, usage guidance, and general support knowledge.
+FAQ records are short one- or two-sentence answers. Use this for a quick product/help fact, not for detailed guidance.
+For explanatory or how-to answers, prefer execute_query_content over docs, library guides, articles and blog posts.
 Results include metadata.title and metadata.url. Cite the URL when you use the answer.
 This function does not use the public internet.
 ",
@@ -193,7 +205,11 @@ This function does not use the public internet.
             Name = "execute_query_content",
             Description = @"
 Search the local site content index (content) for docs, library guides, articles and blog posts.
+This is the primary local lane for substantive answers.
 Use summary mode for page-level results and content mode for section-level detail.
+Omit content_type for discovery when you do not know which lane holds the answer.
+Set content_type only to narrow a known lane: docs for product help, library for guides,
+article for AI/quantum explainers, blog for blog posts.
 Results include metadata.title, metadata.url, metadata.type and metadata.related_ids. Cite the URL when you use the content.
 This function does not use the public internet.
 ",
@@ -209,6 +225,12 @@ This function does not use the public internet.
                     },
                     ["vector_search_mode"] = BuildVectorSearchModeProperty(
                         "summary for page-level results; content for section-level detail."),
+                    ["content_type"] = new PropertyDefinition
+                    {
+                        Type = "string",
+                        Enum = new List<string> { "blog", "docs", "library", "article" },
+                        Description = "Optional. Omit for discovery across all content lanes. Set only to narrow a known lane: docs for product help, library for guides, article for AI/quantum explainers, blog for blog posts."
+                    },
                     ["top_k"] = new PropertyDefinition
                     {
                         Type = "number",

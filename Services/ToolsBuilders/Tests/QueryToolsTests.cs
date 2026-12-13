@@ -87,6 +87,8 @@ public class QueryToolsTests
         Assert.NotNull(fn.Parameters);
         Assert.NotNull(fn.Parameters!.Properties);
         Assert.True(fn.Parameters.Properties!.ContainsKey("index_name"));
+        Assert.True(fn.Parameters.Properties.ContainsKey("content_type"));
+        Assert.True(fn.Parameters.Properties.ContainsKey("record_type"));
     }
 
     [Fact]
@@ -99,6 +101,7 @@ public class QueryToolsTests
         Assert.NotNull(fn.Parameters!.Properties);
         Assert.True(fn.Parameters.Properties!.ContainsKey("query_text"));
         Assert.True(fn.Parameters.Properties.ContainsKey("vector_search_mode"));
+        Assert.True(fn.Parameters.Properties.ContainsKey("content_type"));
         Assert.False(fn.Parameters.Properties.ContainsKey("index_name"));
     }
 

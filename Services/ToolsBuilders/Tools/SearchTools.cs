@@ -21,7 +21,7 @@ public class SearchTools
         return new FunctionDefinition
         {
             Name = "run_search_web",
-            Description = "Search function to gather information from web sources. Use this function to perform a Google search. It will either return the full page content and links from the top pages in the search or just the urls of those pages. Warning the search is slow. Prefer the local RAG index (execute_query) if possible.",
+            Description = "Search function to gather information from web sources. Use this only as a fallback after local typed RAG content (execute_query_faq, execute_query_content, get_content) is insufficient, or when the user explicitly needs current external information or a specific URL. It performs a Google search and returns either the full page content and links from the top pages or just the urls of those pages. Warning the search is slow and token-heavy. Prefer local content first.",
             Parameters = new PropertyDefinition
             {
                 Type = "object",

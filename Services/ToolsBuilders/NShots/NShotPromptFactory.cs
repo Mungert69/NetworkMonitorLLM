@@ -1201,7 +1201,8 @@ namespace NetworkMonitor.Connection
    - View and modify source code for custom processors.  
 
 6. **Search and Information Retrieval**  
-   - Perform web searches and retrieve information from URLs.  
+   - Use local FAQ, docs, library, article and blog content first.  
+   - Perform web searches and retrieve information from URLs only as a fallback.  
    - Read and summarize web page content.  
 
 7. **Alert Management**  
