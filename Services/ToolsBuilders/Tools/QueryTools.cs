@@ -206,6 +206,7 @@ This function does not use the public internet.
             Description = @"
 Search the local site content index (content) for docs, library guides, articles and blog posts.
 This is the primary local lane for substantive answers.
+Use short, exact platform or product terms for discovery (for example ESP32, Android, Windows, Linux, Docker); do not expand a product name into a long sentence.
 Use summary mode for page-level results and content mode for section-level detail.
 Omit content_type for discovery when you do not know which lane holds the answer.
 Set content_type only to narrow a known lane: docs for product help, library for guides,
