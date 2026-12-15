@@ -3,6 +3,7 @@ using RabbitMQ.Client.Events;
 using NetworkMonitor.Objects.ServiceMessage;
 using NetworkMonitor.Objects;
 using NetworkMonitor.LLM.Services;
+using NetworkMonitor.LLM.Services.ImageGeneration;
 using NetworkMonitor.Coordinator;
 using System.Collections.Generic;
 using System;
@@ -41,7 +42,9 @@ public class RabbitListener : RabbitListenerBase, IRabbitListener
     private readonly string _routingKey;
 
     private readonly ILlmMessageHmacService? _llmMessageHmacService;
-    public RabbitListener(ILLMService llmService, ILogger<RabbitListenerBase> logger, SystemParams systemParams, IQueryCoordinator queryCoordinator, IFunctionDefinitionRegistry registryCache, ILlmMessageHmacService? llmMessageHmacService = null, IRabbitConnectionPool? connectionPool = null) : base(logger, DeriveSystemUrl(systemParams), connectionPool: connectionPool)
+    private readonly IRabbitRepo? _rabbitRepo;
+    private readonly IImageGenerationService? _imageGenerationService;
+    public RabbitListener(ILLMService llmService, ILogger<RabbitListenerBase> logger, SystemParams systemParams, IQueryCoordinator queryCoordinator, IFunctionDefinitionRegistry registryCache, ILlmMessageHmacService? llmMessageHmacService = null, IRabbitConnectionPool? connectionPool = null, IRabbitRepo? rabbitRepo = null, IImageGenerationService? imageGenerationService = null) : base(logger, DeriveSystemUrl(systemParams), connectionPool: connectionPool)
     {
 
         _llmService = llmService;
@@ -51,6 +54,8 @@ public class RabbitListener : RabbitListenerBase, IRabbitListener
         _queryCoordinator = queryCoordinator;
         _registryCache = registryCache;
         _llmMessageHmacService = llmMessageHmacService;
+        _rabbitRepo = rabbitRepo;
+        _imageGenerationService = imageGenerationService;
 
     }
 
@@ -120,6 +125,16 @@ public class RabbitListener : RabbitListenerBase, IRabbitListener
             Type = _exchangeType,
             RoutingKeys = new List<string> { _routingKey }
         });
+        if (_imageGenerationService?.IsConfigured == true)
+        {
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "oa.imagegen.generate" + _serviceID,
+                FuncName = "imageGeneration",
+                MessageTimeout = 300000,
+                Type = ExchangeType.Direct
+            });
+        }
 
     }
     protected override async Task<ResultObj> DeclareConsumers()
@@ -190,6 +205,12 @@ public class RabbitListener : RabbitListenerBase, IRabbitListener
                                   await GetFunctionRegistryAsync(ConvertToObject<BackendControlCommand>(model, ea), true);
                               });
                               break;
+                          case "imageGeneration":
+                              await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "imageGeneration", async (model, ea) =>
+                              {
+                                  await ImageGeneration(ConvertToObject<ImageGenerationRequest>(model, ea));
+                              });
+                              break;
                       }
                   }
               });
@@ -234,6 +255,71 @@ public class RabbitListener : RabbitListenerBase, IRabbitListener
 
         if (result.Success) _logger.LogInformation(result.Message);
         else _logger.LogError(result.Message);
+        return result;
+    }
+
+    public async Task<ResultObj> ImageGeneration(ImageGenerationRequest? request)
+    {
+        var result = new ResultObj { Success = false, Message = "MessageAPI : ImageGeneration : " };
+        if (request == null)
+        {
+            result.Message += " Error : image generation request is null.";
+            return result;
+        }
+        var responseExchange = string.IsNullOrWhiteSpace(request.ResponseExchange)
+            ? "oa.imagegen.reply"
+            : request.ResponseExchange;
+        ImageGenerationResult generation;
+        if (_imageGenerationService == null)
+        {
+            generation = new ImageGenerationResult
+            {
+                MessageID = request.MessageID,
+                AppID = request.AppID,
+                Success = false,
+                Message = "Image generation service is not configured."
+            };
+        }
+        else
+        {
+            try
+            {
+                generation = await _imageGenerationService.GenerateAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                generation = new ImageGenerationResult
+                {
+                    MessageID = request.MessageID,
+                    AppID = request.AppID,
+                    Success = false,
+                    Message = $"Image generation failed: {ex.Message}"
+                };
+                _logger.LogError(ex, "Image generation handler failed for message {MessageId}.", request.MessageID);
+            }
+        }
+
+        result.Success = generation.Success;
+        result.Message += generation.Message;
+        if (_rabbitRepo == null)
+        {
+            result.Success = false;
+            result.Message += " Error : Rabbit publisher is not configured for image generation replies.";
+            return result;
+        }
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.RoutingKey))
+                await _rabbitRepo.PublishAsync(responseExchange, generation).ConfigureAwait(false);
+            else
+                await _rabbitRepo.PublishAsync(responseExchange, generation, request.RoutingKey).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            result.Success = false;
+            result.Message += $" Error : could not publish image generation reply: {ex.Message}";
+            _logger.LogError(ex, "Failed to publish image generation reply for message {MessageId}.", request.MessageID);
+        }
         return result;
     }
 

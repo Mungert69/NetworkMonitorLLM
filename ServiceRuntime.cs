@@ -95,7 +95,9 @@ public sealed class ServiceRuntime : IAsyncDisposable
                 serviceProvider.GetRequiredService<IQueryCoordinator>(),
                 serviceProvider.GetRequiredService<IFunctionDefinitionRegistry>(),
                 serviceProvider.GetRequiredService<NetworkMonitor.Objects.ServiceMessage.ILlmMessageHmacService>(),
-                connectionPool));
+                connectionPool,
+                serviceProvider.GetRequiredService<IRabbitRepo>(),
+                serviceProvider.GetRequiredService<NetworkMonitor.LLM.Services.ImageGeneration.IImageGenerationService>()));
         }
         return new ServiceRuntime(fullPath, services.BuildServiceProvider());
     }

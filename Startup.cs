@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NetworkMonitor.LLM.Services;
 using NetworkMonitor.LLM.Services.Cache;
+using NetworkMonitor.LLM.Services.ImageGeneration;
 using NetworkMonitor.Objects;
 using NetworkMonitor.Objects.Repository;
 using NetworkMonitor.Objects.ServiceMessage;
@@ -128,6 +129,10 @@ namespace NetworkMonitor.LLM
             });
 
             services.AddSingleton<IAudioGenerator, AudioGenerator>();
+            services.AddSingleton<IImageGenerationService>(sp => new ImageGenerationService(
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetRequiredService<ILogger<ImageGenerationService>>(),
+                new HttpClient { Timeout = Timeout.InfiniteTimeSpan }));
             services.AddSingleton<IRabbitListener, RabbitListener>();
             services.AddSingleton<RabbitRepo>();
             services.AddSingleton<ILlmMessageHmacService, LlmMessageHmacService>();

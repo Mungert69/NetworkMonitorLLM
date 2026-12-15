@@ -73,7 +73,10 @@ public class LLMServiceTests
         Assert.True(sessions.ContainsKey("sess_TurboLLM"));
 
         // Startup notifications are suppressed; only the functional started
-        // handshake is published.
+        // handshake is published, with explicit success fields for callers.
+        Assert.True(request.ResultSuccess);
+        Assert.Contains("Started", request.ResultMessage);
+        Assert.Contains("Started", request.LlmMessage);
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()), Times.Never);
         rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmServiceStarted", request, It.IsAny<string>()), Times.Once);
     }

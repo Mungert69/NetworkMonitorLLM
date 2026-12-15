@@ -217,6 +217,14 @@ public class LLMService : ILLMService
                     //await SetResultMessageAsync(llmServiceObj, $"Info: {llmServiceObj.LLMRunnerType} {_serviceID} Assistant already running so it was not reloaded", true, "llmServiceMessage", true);
                 }
 
+                // llmServiceStarted is the readiness handshake consumed by
+                // callers that check ResultSuccess/LlmMessage. Set these
+                // explicitly here; startup messages were previously suppressed
+                // and only the old pre-start notification's side effect set them.
+                llmServiceObj.ResultSuccess = true;
+                llmServiceObj.ResultMessage = $"Started {llmServiceObj.LLMRunnerType} {GetDisplayName(_serviceID)} Assistant";
+                llmServiceObj.LlmMessage = MessageHelper.SuccessMessage(llmServiceObj.ResultMessage);
+
                 // Never echo the ciphertext back on the start notification. This
                 // also covers the "runner already exists" path where the start
                 // message was republished with the config attached.

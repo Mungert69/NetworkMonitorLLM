@@ -49,7 +49,7 @@ public sealed class ToolsBuilderFactory : IToolsBuilderFactory
         _static = new(StringComparer.OrdinalIgnoreCase)
         {
             { "timesfm",       () => new BlankToolsBuilder() },
-            { "blogmonitor", () => new BlogMonitorToolsBuilder() },
+            { "blogmonitor", () => new BlogAuthorToolsBuilder() },
             { "reportdata",  () => new ReportDataToolsBuilder() },
             { "monitorsys",  () => new MonitorSysToolsBuilder() },
             { "user",        () => new UserToolsBuilder() },
