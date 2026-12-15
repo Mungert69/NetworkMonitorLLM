@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using System.Diagnostics;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Collections.Generic;
@@ -55,14 +56,14 @@ public class HuggingFaceApi : ILLMApi
 
     public int SystemPromptCount { get => _systemPromptCount; }
 
-    public HuggingFaceApi(ILogger logger, MLParams mlParams, IToolsBuilder toolsBuilder, string serviceID, ILLMResponseProcessor responseProcessor, bool isStream = false)
+    public HuggingFaceApi(ILogger logger, MLParams mlParams, IToolsBuilder toolsBuilder, string serviceID, ILLMResponseProcessor responseProcessor, bool isStream = false, HttpClient? httpClient = null)
     {
         _logger = logger;
         _responseProcessor = responseProcessor;
         _toolsBuilder = toolsBuilder;
         _serviceID = serviceID;
         _isStream = isStream;
-        _httpClient = new HttpClient();
+        _httpClient = httpClient ?? new HttpClient();
         // Use per-request CancellationToken timeout in SendHttpRequestAsync.
         // A fixed HttpClient.Timeout here would override configured HfRequestTimeoutSeconds.
         _httpClient.Timeout = Timeout.InfiniteTimeSpan;
@@ -478,14 +479,22 @@ public class HuggingFaceApi : ILLMApi
           };
 
 
+    private static bool IsTransientHttpStatus(HttpStatusCode statusCode)
+    {
+        return statusCode == HttpStatusCode.RequestTimeout ||
+               statusCode == HttpStatusCode.TooManyRequests ||
+               (int)statusCode >= 500;
+    }
+
     private async Task<string?> SendHttpRequestAsync(string payloadJson)
     {
-        int maxRetries = _mlParams.HfRetryMaxAttempts;
-        int delayBetweenRetries = _mlParams.HfRetryDelaySeconds * 1000; // Convert to milliseconds
-        int timeout = _mlParams.HfRequestTimeoutSeconds * 1000; // Convert to milliseconds
+        int maxRetries = Math.Max(1, _mlParams.HfRetryMaxAttempts);
+        int delayBetweenRetries = Math.Max(0, _mlParams.HfRetryDelaySeconds) * 1000; // Convert to milliseconds
+        int timeout = Math.Max(1, _mlParams.HfRequestTimeoutSeconds) * 1000; // Convert to milliseconds
 
         for (int attempt = 1; attempt <= maxRetries; attempt++)
         {
+            using var cts = new CancellationTokenSource(timeout);
             try
             {
                 var payloadBytes = Encoding.UTF8.GetBytes(payloadJson);
@@ -517,56 +526,61 @@ public class HuggingFaceApi : ILLMApi
                     _httpClient.DefaultRequestHeaders.Authorization?.Scheme ?? "<none>");
                 _logger.LogInformation($"Attempt {attempt}: Sending request to Hugging Face API...");
 
-                using (var cts = new CancellationTokenSource(timeout))
+                using var response = await _httpClient.SendAsync(request, cts.Token);
+
+                if (!response.IsSuccessStatusCode)
                 {
-                    var response = await _httpClient.SendAsync(request, cts.Token);
+                    string errorContent = await response.Content.ReadAsStringAsync();
+                    _logger.LogError(
+                        "Attempt {Attempt}: Error {StatusCode}, Content: {Content}",
+                        attempt,
+                        response.StatusCode,
+                        SanitizeProviderBody(errorContent));
 
-                    if (!response.IsSuccessStatusCode)
+                    if (IsTransientHttpStatus(response.StatusCode) && attempt < maxRetries)
                     {
-                        string errorContent = await response.Content.ReadAsStringAsync();
-                        _logger.LogError(
-                            "Attempt {Attempt}: Error {StatusCode}, Content: {Content}",
-                            attempt,
-                            response.StatusCode,
-                            SanitizeProviderBody(errorContent));
-
-                        if (attempt < maxRetries)
-                        {
-                            _logger.LogInformation($"Retrying in {delayBetweenRetries / 1000} seconds...");
-                            await Task.Delay(delayBetweenRetries);
-                            continue;
-                        }
-
-                        return null; // Return null if all retries fail
+                        _logger.LogInformation($"Retrying in {delayBetweenRetries / 1000} seconds...");
+                        if (delayBetweenRetries > 0) await Task.Delay(delayBetweenRetries);
+                        continue;
                     }
 
-                    string responseContent = await response.Content.ReadAsStringAsync();
-                    _logger.LogDebug($"Attempt {attempt}: Successfully received response from Hugging Face API. {responseContent}");
-                    return responseContent;
+                    return null; // Return null if the failure is not retryable or retries are exhausted
                 }
-            }
-            catch (TaskCanceledException ex) when (!ex.CancellationToken.IsCancellationRequested)
-            {
-                _logger.LogError($"Attempt {attempt}: Request timed out after {timeout / 1000} seconds.");
 
+                string responseContent = await response.Content.ReadAsStringAsync();
+                _logger.LogDebug($"Attempt {attempt}: Successfully received response from Hugging Face API. {responseContent}");
+                return responseContent;
+            }
+            catch (OperationCanceledException ex) when (cts.IsCancellationRequested)
+            {
+                _logger.LogError($"Attempt {attempt}: Request timed out after {timeout / 1000} seconds; not retrying.");
+                throw new TimeoutException($"Hugging Face API request timed out after {timeout / 1000} seconds.", ex);
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError($"Attempt {attempt}: Network error: {ex.Message}");
                 if (attempt < maxRetries)
                 {
                     _logger.LogInformation($"Retrying in {delayBetweenRetries / 1000} seconds...");
-                    await Task.Delay(delayBetweenRetries);
+                    if (delayBetweenRetries > 0) await Task.Delay(delayBetweenRetries);
                     continue;
                 }
-
-                throw new TimeoutException("All retry attempts timed out.");
+                throw;
+            }
+            catch (IOException ex)
+            {
+                _logger.LogError($"Attempt {attempt}: I/O error: {ex.Message}");
+                if (attempt < maxRetries)
+                {
+                    _logger.LogInformation($"Retrying in {delayBetweenRetries / 1000} seconds...");
+                    if (delayBetweenRetries > 0) await Task.Delay(delayBetweenRetries);
+                    continue;
+                }
+                throw;
             }
             catch (Exception ex)
             {
-                _logger.LogError($"Attempt {attempt}: Exception occurred: {ex.Message}");
-                if (attempt < maxRetries)
-                {
-                    _logger.LogInformation($"Retrying in {delayBetweenRetries / 1000} seconds...");
-                    await Task.Delay(delayBetweenRetries);
-                    continue;
-                }
+                _logger.LogError($"Attempt {attempt}: Exception occurred: {ex.Message}; not retrying.");
                 throw;
             }
         }
@@ -575,6 +589,5 @@ public class HuggingFaceApi : ILLMApi
         _logger.LogError("Should not get here.");
         return null;
     }
-
 
 }

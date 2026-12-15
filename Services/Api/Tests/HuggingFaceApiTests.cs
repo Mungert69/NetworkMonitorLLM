@@ -1,5 +1,10 @@
+using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using Betalgo.Ranul.OpenAI.ObjectModels.RequestModels;
 using Betalgo.Ranul.OpenAI.ObjectModels.SharedModels;
 using Microsoft.Extensions.Logging;
@@ -44,8 +49,86 @@ public class HuggingFaceApiTests
             .Returns("f,g");
     }
 
-    private HuggingFaceApi CreateApi(bool isStream = false)
-        => new(_logger.Object, _mlParams, _toolsBuilder.Object, "service", _responseProcessor.Object, isStream);
+    private HuggingFaceApi CreateApi(bool isStream = false, HttpMessageHandler? handler = null)
+        => new(_logger.Object, _mlParams, _toolsBuilder.Object, "service", _responseProcessor.Object, isStream,
+            handler == null ? null : new HttpClient(handler));
+
+    private static Task<string?> InvokeSendHttpRequestAsync(HuggingFaceApi api, string payloadJson)
+    {
+        var method = typeof(HuggingFaceApi).GetMethod("SendHttpRequestAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        return (Task<string?>)method.Invoke(api, new object[] { payloadJson })!;
+    }
+
+    [Fact]
+    public async Task SendHttpRequestAsync_DoesNotRetryPerRequestTimeout()
+    {
+        _mlParams.HfRetryMaxAttempts = 3;
+        _mlParams.HfRetryDelaySeconds = 0;
+        _mlParams.HfRequestTimeoutSeconds = 1;
+        var handler = new StubHttpMessageHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        });
+        var api = CreateApi(handler: handler);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => InvokeSendHttpRequestAsync(api, "{}"));
+
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task SendHttpRequestAsync_DoesNotRetryNonTransientHttpError()
+    {
+        _mlParams.HfRetryMaxAttempts = 3;
+        _mlParams.HfRetryDelaySeconds = 0;
+        _mlParams.HfRequestTimeoutSeconds = 5;
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("bad request") }));
+        var api = CreateApi(handler: handler);
+
+        var result = await InvokeSendHttpRequestAsync(api, "{}");
+
+        Assert.Null(result);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task SendHttpRequestAsync_RetriesTransientHttpErrorThenSucceeds()
+    {
+        _mlParams.HfRetryMaxAttempts = 3;
+        _mlParams.HfRetryDelaySeconds = 0;
+        _mlParams.HfRequestTimeoutSeconds = 5;
+        var handler = new StubHttpMessageHandler(
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("slow down") }),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\":true}") }));
+        var api = CreateApi(handler: handler);
+
+        var result = await InvokeSendHttpRequestAsync(api, "{}");
+
+        Assert.Equal("{\"ok\":true}", result);
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> _responders;
+
+        public StubHttpMessageHandler(params Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>[] responders)
+        {
+            _responders = new Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>(responders);
+        }
+
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            if (_responders.Count == 0)
+                throw new InvalidOperationException("No stub response configured.");
+            return _responders.Dequeue()(request, cancellationToken);
+        }
+    }
 
     [Fact]
     public void WrapFunctionResponse_UsesCurrentConfig()
