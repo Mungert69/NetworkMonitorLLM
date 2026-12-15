@@ -183,8 +183,10 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         string accountType = "Default";
         if (!string.IsNullOrEmpty(serviceObj.UserInfo.AccountType)) accountType = serviceObj.UserInfo.AccountType;
         _maxTokens = AccountTypeFactory.GetAccountTypeByName(accountType).ContextSize;
+        if (serviceObj.IsSystemLlm && _mlParams.LlmSystemOpenAICtxSize > 0)
+            _maxTokens = _mlParams.LlmSystemOpenAICtxSize;
         if (_maxTokens > _mlParams.LlmOpenAICtxSize) _maxTokens = _mlParams.LlmOpenAICtxSize;
-        _responseTokens = _maxTokens / _mlParams.LlmCtxRatio;
+        _responseTokens = _maxTokens / Math.Max(1, _mlParams.LlmCtxRatio);
         if (serviceObj.Byok != null)
         {
             // The user's provider/model limits replace the account-type cap.

@@ -647,10 +647,23 @@ public class OpenAIRunnerTests
             message.Content?.Contains("real expert result", StringComparison.Ordinal) == true);
     }
 
-    private static OpenAIRunner CreateRunner(MLParams mlParams, IToolsBuilder? toolsBuilder = null)
+    [Fact]
+    public void Constructor_SystemLlmUsesConfiguredSystemContextOverride()
+    {
+        var mlParams = new MLParams { LlmSystemOpenAICtxSize = 8192 };
+        var runner = CreateRunner(mlParams, openAiCtxSize: 16384, isSystemLlm: true);
+
+        var maxTokensField = typeof(OpenAIRunner).GetField("_maxTokens", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var responseTokensField = typeof(OpenAIRunner).GetField("_responseTokens", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        Assert.Equal(8192, (int)maxTokensField.GetValue(runner)!);
+        Assert.Equal(2048, (int)responseTokensField.GetValue(runner)!);
+    }
+
+    private static OpenAIRunner CreateRunner(MLParams mlParams, IToolsBuilder? toolsBuilder = null, int openAiCtxSize = 4096, bool isSystemLlm = false)
     {
         mlParams.LlmProvider = "OpenAI";
-        mlParams.LlmOpenAICtxSize = 4096;
+        mlParams.LlmOpenAICtxSize = openAiCtxSize;
         mlParams.LlmCtxRatio = 4;
 
         var logger = new Mock<ILogger<OpenAIRunner>>();
@@ -663,6 +676,7 @@ public class OpenAIRunnerTests
             .Returns(toolsBuilder ?? new FakeToolsBuilder());
 
         var serviceObj = CreateServiceObject("hello");
+        serviceObj.IsSystemLlm = isSystemLlm;
 
         return new OpenAIRunner(
             logger.Object,
