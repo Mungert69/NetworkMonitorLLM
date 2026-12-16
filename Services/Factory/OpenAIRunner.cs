@@ -516,7 +516,12 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         }
 
         var choice = completionResult.Choices[0];
-        if (choice.Message.ToolCalls != null && choice.Message.ToolCalls.Any())
+        if (IsTruncatedOrFilteredFinishReason(choice.FinishReason))
+        {
+            // A length/content_filter response can contain partial tool calls; do not execute them.
+            await ProcessAssistantMessageAsync(choice, responseServiceObj, assistantChatMessage, localHistory, _history, serviceObj);
+        }
+        else if (choice.Message.ToolCalls != null && choice.Message.ToolCalls.Any())
         {
             await HandleFunctionProcessing(serviceObj, choice.Message, localHistory, responseServiceObj, assistantChatMessage, isFuncMessage);
         }
@@ -1409,7 +1414,7 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         var responseChoiceStr = choice.Message.Content ?? "";
         _logger.LogInformation($"Assistant output : {responseChoiceStr}");
 
-        if (choice.FinishReason == "stop")
+        if (string.Equals(choice.FinishReason, "stop", StringComparison.OrdinalIgnoreCase))
         {
             responseChoiceStr = StripThinkingTokensForDisplay(responseChoiceStr);
             assistantChatMessage.Content = responseChoiceStr;
@@ -1465,7 +1470,7 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
             }
 
         }
-        else if (choice.FinishReason == "length" || choice.FinishReason == "content_filter")
+        else if (IsTruncatedOrFilteredFinishReason(choice.FinishReason))
         {
             await EmitFinishReasonNoticeAsync(choice.FinishReason, responseServiceObj);
         }
@@ -1476,9 +1481,13 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
 
     }
 
+    private static bool IsTruncatedOrFilteredFinishReason(string? finishReason) =>
+        string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(finishReason, "content_filter", StringComparison.OrdinalIgnoreCase);
+
     private async Task EmitFinishReasonNoticeAsync(string finishReason, LLMServiceObj responseServiceObj)
     {
-        string notice = finishReason == "length"
+        string notice = string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
             ? "⚠️ The response was truncated due to length limits. Please ask the expert to continue."
             : "⚠️ The response was blocked by the content filter.";
 

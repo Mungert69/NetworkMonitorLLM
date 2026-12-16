@@ -108,6 +108,17 @@ public class HuggingFaceObjectsTests
     }
 
     [Fact]
+    public void StreamingChunk_DeserializesFinishReason()
+    {
+        const string json = "{\"choices\":[{\"delta\":{\"content\":\"piece\"},\"finish_reason\":\"length\"}]}";
+
+        var chunk = JsonConvert.DeserializeObject<StreamingChatCompletionChunk>(json)!;
+
+        Assert.Equal("length", chunk.Choices[0].FinishReason);
+        Assert.Equal("piece", chunk.Choices[0].Delta.Content);
+    }
+
+    [Fact]
     public void PopulateToolCallsFromRaw_AcceptsObjectArguments()
     {
         const string json = """

@@ -79,6 +79,13 @@ public class ChatResponseBuilder
             var message = choice.Message;
             if (message == null || message.Content == null) continue;
 
+            // A truncated or filtered response may contain a partial function call.
+            // Preserve the provider reason and do not turn partial XML into a tool call.
+            if (PreservesProviderFinishReason(choice.FinishReason))
+            {
+                continue;
+            }
+
             // Parse the content for XML function calls
             var functionCalls = _tokenBroadcaster.ParseInputForXml(message.Content);
 
@@ -116,48 +123,58 @@ public class ChatResponseBuilder
 
             message.PopulateToolCallsFromRaw();
 
+            bool preserveProviderFinishReason = PreservesProviderFinishReason(choice.FinishReason);
             bool hasStructuredToolCalls = message.ToolCalls != null && message.ToolCalls.Any();
             List<(string json, string functionName)> functionCalls = new();
             if (!hasStructuredToolCalls)
             {
-                _logger.LogInformation($"Parsing function calls for message content: {message.Content}");
-
-                if (string.IsNullOrEmpty(message.Content)) message.Content = message.ReasoningContent;
-                if (_isXml) functionCalls = _tokenBroadcaster.ParseInputForXml(message.Content);
-                else functionCalls = _tokenBroadcaster.ParseInputForJson(message.Content);
-
-                if (functionCalls.Any())
+                if (preserveProviderFinishReason)
                 {
-                    choice.FinishReason = "tool_calls";
-                    foreach (var fc in functionCalls)
-                    {
-                        _logger.LogDebug($"Function call detected - Name: {fc.functionName}, JSON: {fc.json}");
-                    }
-
-                    choice.Message.ToolCalls = functionCalls.Select(fc => new ToolCall
-                    {
-                        Type = "function",
-                        Id = StringUtils.NewToolCallId(),
-                        FunctionCall = new FunctionCall
-                        {
-                            Name = fc.functionName,
-                            Arguments = fc.json
-                        }
-                    }).ToList();
-
-                    foreach (var toolCall in choice.Message.ToolCalls)
-                    {
-                        _logger.LogDebug($"ToolCall created - Type: {toolCall.Type}, Id: {toolCall.Id}, " + $"FunctionName: {toolCall.FunctionCall?.Name}, Arguments: {toolCall.FunctionCall?.Arguments}");
-                    }
+                    _logger.LogWarning(
+                        "Skipping content function-call parsing for response with finish_reason {FinishReason}.",
+                        choice.FinishReason);
                 }
                 else
                 {
-                    choice.FinishReason = "stop";
+                    _logger.LogInformation($"Parsing function calls for message content: {message.Content}");
+
+                    if (string.IsNullOrEmpty(message.Content)) message.Content = message.ReasoningContent;
+                    if (_isXml) functionCalls = _tokenBroadcaster.ParseInputForXml(message.Content);
+                    else functionCalls = _tokenBroadcaster.ParseInputForJson(message.Content);
+
+                    if (functionCalls.Any())
+                    {
+                        choice.FinishReason = "tool_calls";
+                        foreach (var fc in functionCalls)
+                        {
+                            _logger.LogDebug($"Function call detected - Name: {fc.functionName}, JSON: {fc.json}");
+                        }
+
+                        choice.Message.ToolCalls = functionCalls.Select(fc => new ToolCall
+                        {
+                            Type = "function",
+                            Id = StringUtils.NewToolCallId(),
+                            FunctionCall = new FunctionCall
+                            {
+                                Name = fc.functionName,
+                                Arguments = fc.json
+                            }
+                        }).ToList();
+
+                        foreach (var toolCall in choice.Message.ToolCalls)
+                        {
+                            _logger.LogDebug($"ToolCall created - Type: {toolCall.Type}, Id: {toolCall.Id}, " + $"FunctionName: {toolCall.FunctionCall?.Name}, Arguments: {toolCall.FunctionCall?.Arguments}");
+                        }
+                    }
+                    else
+                    {
+                        choice.FinishReason = "stop";
+                    }
                 }
             }
             else
             {
-                if (string.IsNullOrEmpty(choice.FinishReason))
+                if (!preserveProviderFinishReason && string.IsNullOrEmpty(choice.FinishReason))
                 {
                     choice.FinishReason = "tool_calls";
                 }
@@ -207,4 +224,8 @@ public class ChatResponseBuilder
         //_logger.LogInformation($"{payloadJson}");
         return chatResponse;
     }
+
+    private static bool PreservesProviderFinishReason(string? finishReason) =>
+        string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(finishReason, "content_filter", StringComparison.OrdinalIgnoreCase);
 }

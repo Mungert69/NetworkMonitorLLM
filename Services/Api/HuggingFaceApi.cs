@@ -226,7 +226,9 @@ public class HuggingFaceApi : ILLMApi
                         new HuggingFaceChoice
                             {
                                 Message = new HuggingFaceMessage { Role = "assistant", Content = tokenBroadcaster.ResponseContent },
-                                FinishReason = "stop"
+                                FinishReason = string.IsNullOrWhiteSpace(tokenBroadcaster.FinishReason)
+                                    ? "stop"
+                                    : tokenBroadcaster.FinishReason
                             }
                     },
                     Created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),

@@ -120,6 +120,9 @@ public class StreamingChatChoice
 {
     [JsonProperty("delta")]
     public StreamingChatDelta Delta { get; set; } = new();
+
+    [JsonProperty("finish_reason")]
+    public string FinishReason { get; set; } = string.Empty;
 }
 
 public class StreamingChatDelta

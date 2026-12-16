@@ -127,7 +127,8 @@ public class ChatResponseBuilderTests
                         Role = "assistant",
                         Content = "<function_call name=\"foo\"><parameters><bar>baz</bar></parameters></function_call>"
                     },
-                    Index = 0
+                    Index = 0,
+                    FinishReason = "stop"
                 }
             },
             Usage = new HuggingFaceUsage { PromptTokens = 1, CompletionTokens = 2, TotalTokens = 3 },
@@ -176,7 +177,8 @@ public class ChatResponseBuilderTests
                         Role = "assistant",
                         Content = "{\"foo\": \"bar\"}"
                     },
-                    Index = 0
+                    Index = 0,
+                    FinishReason = "stop"
                 }
             },
             Usage = new HuggingFaceUsage { PromptTokens = 1, CompletionTokens = 2, TotalTokens = 3 },
@@ -247,6 +249,78 @@ public class ChatResponseBuilderTests
         // So, check for empty or null.
         Assert.True(result.Choices[0].Message.ToolCalls == null || !result.Choices[0].Message.ToolCalls!.Any());
         Assert.Equal("stop", result.Choices[0].FinishReason);
+    }
+
+    [Theory]
+    [InlineData("length")]
+    [InlineData("content_filter")]
+    public void BuildResponse_PreservesTruncationAndFilterReasons_WithoutParsingContentToolCalls(string finishReason)
+    {
+        var hfResponse = new HuggingFaceChatResponse
+        {
+            Choices = new List<HuggingFaceChoice>
+            {
+                new HuggingFaceChoice
+                {
+                    Message = new HuggingFaceMessage
+                    {
+                        Role = "assistant",
+                        Content = "<function_call name=\"foo\"><parameters><bar>baz</bar></parameters></function_call>"
+                    },
+                    Index = 0,
+                    FinishReason = finishReason
+                }
+            },
+            Usage = new HuggingFaceUsage { PromptTokens = 1, CompletionTokens = 2, TotalTokens = 3 },
+            Id = "id4",
+            Model = "model4"
+        };
+
+        _mockTokenBroadcaster
+            .Setup(b => b.ParseInputForXml(It.IsAny<string>()))
+            .Returns(new List<(string json, string functionName)>
+            {
+                ("{\"bar\":\"baz\"}", "foo")
+            });
+
+        var result = CreateBuilder(isXml: true).BuildResponse(hfResponse);
+
+        Assert.Equal(finishReason, result.Choices[0].FinishReason);
+        Assert.True(result.Choices[0].Message.ToolCalls == null || !result.Choices[0].Message.ToolCalls!.Any());
+        _mockTokenBroadcaster.Verify(b => b.ParseInputForXml(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void BuildResponse_PreservesLengthForPlainContent()
+    {
+        var hfResponse = new HuggingFaceChatResponse
+        {
+            Choices = new List<HuggingFaceChoice>
+            {
+                new HuggingFaceChoice
+                {
+                    Message = new HuggingFaceMessage
+                    {
+                        Role = "assistant",
+                        Content = "{\"partial\":\"json"
+                    },
+                    Index = 0,
+                    FinishReason = "length"
+                }
+            },
+            Usage = new HuggingFaceUsage(),
+            Id = "id5",
+            Model = "model5"
+        };
+
+        _mockTokenBroadcaster
+            .Setup(b => b.ParseInputForJson(It.IsAny<string>()))
+            .Returns(new List<(string json, string functionName)>());
+
+        var result = CreateBuilder(isXml: false).BuildResponse(hfResponse);
+
+        Assert.Equal("length", result.Choices[0].FinishReason);
+        Assert.Contains("{\"partial\":\"json", result.Choices[0].Message.Content);
     }
 
     [Fact]

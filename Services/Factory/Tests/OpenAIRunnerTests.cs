@@ -539,6 +539,76 @@ public class OpenAIRunnerTests
     }
 
     [Fact]
+    public async Task SendInputAndGetResponse_WhenFinishReasonLengthWithToolCalls_DoesNotExecuteToolCalls()
+    {
+        var logger = new Mock<ILogger<OpenAIRunner>>();
+        var responseProcessor = new Mock<ILLMResponseProcessor>();
+        responseProcessor.SetupGet(r => r.RabbitRepo).Returns(Mock.Of<NetworkMonitor.Objects.Repository.IRabbitRepo>());
+        responseProcessor.Setup(r => r.ProcessLLMOutputError(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+        var capturedMessages = new List<string>();
+        responseProcessor.Setup(r => r.ProcessLLMOutput(It.IsAny<LLMServiceObj>()))
+            .Callback<LLMServiceObj>(obj => capturedMessages.Add(obj.LlmMessage ?? string.Empty))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessFunctionCall(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.UpdateTokensUsed(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+
+        var toolsFactory = new Mock<IToolsBuilderFactory>();
+        toolsFactory.Setup(t => t.Create(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new FakeToolsBuilder());
+
+        var mlParams = new MLParams
+        {
+            LlmProvider = "OpenAI",
+            LlmOpenAICtxSize = 4096,
+            LlmCtxRatio = 4,
+            MaxFunctionCallsInARow = 3
+        };
+        var systemParams = new SystemParams
+        {
+            ServiceID = "monitor",
+            ServiceAuthKey = "auth"
+        };
+
+        var serviceObj = new LLMServiceObj
+        {
+            UserInput = "hello",
+            SessionId = "session-length-tool",
+            RequestSessionId = "req-length-tool",
+            LLMRunnerType = "TurboLLM",
+            IsSystemLlm = false,
+            SourceLlm = "monitor",
+            DestinationLlm = "expert",
+            UserInfo = new UserInfo { AccountType = "Default" }
+        };
+
+        var runner = new OpenAIRunner(
+            logger.Object,
+            responseProcessor.Object,
+            null!,
+            systemParams,
+            mlParams,
+            serviceObj,
+            null,
+            Mock.Of<IAudioGenerator>(),
+            false,
+            new List<ChatMessage>(),
+            Mock.Of<IQueryCoordinator>(),
+            toolsFactory.Object);
+
+        var llmApiField = typeof(OpenAIRunner).GetField("_llmApi", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(llmApiField);
+        llmApiField!.SetValue(runner, new FinishReasonLlmApi("length", includeToolCalls: true));
+
+        await runner.SendInputAndGetResponse(serviceObj);
+
+        Assert.Contains(capturedMessages, msg => msg.Contains("truncated"));
+        responseProcessor.Verify(r => r.ProcessFunctionCall(It.IsAny<LLMServiceObj>()), Times.Never);
+    }
+
+    [Fact]
     public void TruncateTokens_PreservesHead_RespectsBudget_AndRemovesOrphans()
     {
         var logger = new Mock<ILogger<OpenAIRunner>>();
@@ -953,10 +1023,12 @@ public class OpenAIRunnerTests
     private sealed class FinishReasonLlmApi : ILLMApi
     {
         private readonly string _finishReason;
+        private readonly bool _includeToolCalls;
 
-        public FinishReasonLlmApi(string finishReason)
+        public FinishReasonLlmApi(string finishReason, bool includeToolCalls = false)
         {
             _finishReason = finishReason;
+            _includeToolCalls = includeToolCalls;
         }
 
         public LLMConfig Config { get; } = new();
@@ -980,7 +1052,22 @@ public class OpenAIRunnerTests
                             Message = new ChatMessage
                             {
                                 Role = "assistant",
-                                Content = ""
+                                Content = "",
+                                ToolCalls = _includeToolCalls
+                                    ? new List<ToolCall>
+                                    {
+                                        new()
+                                        {
+                                            Type = "function",
+                                            Id = "call_length_partial",
+                                            FunctionCall = new FunctionCall
+                                            {
+                                                Name = "run_openssl",
+                                                Arguments = "{\"target\":\"example.com\"}"
+                                            }
+                                        }
+                                    }
+                                    : null
                             }
                         }
                     }

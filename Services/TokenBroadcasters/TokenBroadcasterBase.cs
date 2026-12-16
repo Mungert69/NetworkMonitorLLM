@@ -27,6 +27,7 @@ namespace NetworkMonitor.LLM.Services
         List<(string json, string functionName)> ParseInputForJson(string input);
         List<(string json, string functionName)> ParseInputForXml(string input);
         string ResponseContent { get; }
+        string FinishReason { get; }
         bool IsAddAssistant { get; set; }
         bool UseHttpProcess { get; set; }
 
@@ -60,6 +61,7 @@ namespace NetworkMonitor.LLM.Services
         private bool _useHttpProcess = false;
         private StringBuilder _responseContentBuilder = new StringBuilder();
         public string ResponseContent => _responseContentBuilder.ToString();
+        public string FinishReason { get; private set; } = string.Empty;
         private readonly Queue<(string? FunctionName, string? ArgumentsJson)> _recentFunctionCalls = new Queue<(string?, string?)>();
         private const int MaxRecentFunctionCalls = 5; // Adjust as needed
         public StringBuilder? SystemMessage { get => _systemMessage; set => _systemMessage = value; }
@@ -210,7 +212,12 @@ namespace NetworkMonitor.LLM.Services
             try
             {
                 var partialResponse = JsonConvert.DeserializeObject<StreamingChatCompletionChunk>(jsonContent);
-                var contentChunk = partialResponse?.Choices?.FirstOrDefault()?.Delta?.Content ?? "";
+                var choice = partialResponse?.Choices?.FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(choice?.FinishReason))
+                {
+                    FinishReason = choice.FinishReason;
+                }
+                var contentChunk = choice?.Delta?.Content ?? "";
                 return contentChunk;
             }
             catch
@@ -228,6 +235,7 @@ namespace NetworkMonitor.LLM.Services
             var lineBuilder = new StringBuilder();
             var llmOutFull = new StringBuilder();
             _responseContentBuilder = new StringBuilder();
+            FinishReason = string.Empty;
             int stopCount = 0;
 
             try
