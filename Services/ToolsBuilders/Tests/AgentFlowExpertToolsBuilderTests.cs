@@ -33,6 +33,9 @@ public class AgentFlowExpertToolsBuilderTests
         Assert.Contains("Every key listed in requires must appear as a matching {{key}} placeholder", prompt);
         Assert.Contains("Do not mention required keys as bare words without braces", prompt);
         Assert.Contains("pass it with a placeholder", prompt);
+        Assert.Contains("9. OUTPUT CONTRACTS AND RESPONSE BUDGET", prompt);
+        Assert.Contains("Raw tool output is valid and may be required", prompt);
+        Assert.Contains("response-token budget", prompt);
     }
 
     [Fact]
@@ -62,7 +65,11 @@ public class AgentFlowExpertToolsBuilderTests
         var nodes = flowRoot.GetProperty("nodes").EnumerateArray().ToList();
         Assert.Equal(2, nodes.Count);
         Assert.All(nodes, node => Assert.True(node.TryGetProperty("outputs", out _)));
-        Assert.Contains("run_nmap", nodes[1].GetProperty("promptTemplate").GetString());
+        var nmapPrompt = nodes[1].GetProperty("promptTemplate").GetString() ?? string.Empty;
+        Assert.Contains("run_nmap", nmapPrompt);
+        Assert.Contains("Raw output is allowed", nmapPrompt);
+        Assert.Contains("response budget", nmapPrompt);
+        Assert.Contains("response budget", flowRoot.GetProperty("toolSpecs")[0].GetProperty("systemPrompt").GetString());
 
         var parameterizedArgumentsJson = addCalls[1].FunctionCall?.Arguments
             ?? throw new InvalidOperationException("Parameterized agent-flow n-shot did not include tool-call arguments.");

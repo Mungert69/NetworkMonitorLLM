@@ -81,6 +81,13 @@ branch-llm nodes
 - Every toolSpecId referenced by nodes must exist in toolSpecs.
 - Every requires key appears as {{key}} in promptTemplate; every placeholder without a fallback resolves from available state or constants.
 
+9. OUTPUT CONTRACTS AND RESPONSE BUDGET
+9.1 Make each template-llm node's output contract explicit: declare what keys are required and what each contains.
+9.2 Raw tool output is valid and may be required. When instructing a node to include raw tool output, account for its size: the node has to reproduce that output in its JSON response, which consumes response tokens.
+9.3 For potentially large outputs (Nmap, OpenSSL, crawler, query results), consider whether the downstream step needs the full raw output or only selected fields/summaries. If raw detail is needed, use tool pagination/number_lines, keep the requested slice bounded, or split retrieval across nodes.
+9.4 Ensure the requested output is compatible with the node's response-token budget. A clear truncation failure is preferable to silently returning partial JSON, but avoid designing prompts that routinely exceed the budget.
+9.5 Report nodes should reuse evidence captured by earlier node outputs and may include raw output when required.
+
 ";
 
         private const string PromptRules = @"
