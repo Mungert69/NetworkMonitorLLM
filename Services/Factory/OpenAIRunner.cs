@@ -33,6 +33,7 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
     private const string AsyncCompletionNotificationGuidance =
         "Async function calls first return a running acknowledgement. When the result arrives, the system creates async_function_completion_notification only to attach that result to the conversation history. It is not a callable tool: do not invoke it or repeat the original function call; wait for the automatic result.";
     private const int MaximumArchiveReferenceRanges = 12;
+    private const int MaxEmptyCompletionAttempts = 2;
 
     private ILogger _logger;
     private ILLMResponseProcessor _responseProcessor;
@@ -402,17 +403,52 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
             SanitizeMessagesForCompletion(currentHistory);
             NormalizeSystemMessagesForCompletion(currentHistory);
 
-            var completionSuccessResult = await _llmApi.CreateCompletionAsync(currentHistory, _responseTokens, serviceObj);
-            var completionResult = completionSuccessResult.Response;
-            var completionSuccess = completionSuccessResult.Success;
+            ChatCompletionCreateResponseSuccess completionSuccessResult;
+            bool emptyCompletionFailed = false;
+            for (int completionAttempt = 1; ; completionAttempt++)
+            {
+                completionSuccessResult = await _llmApi.CreateCompletionAsync(currentHistory, _responseTokens, serviceObj);
+                if (!completionSuccessResult.Success || !IsEmptyStopCompletion(completionSuccessResult.Response))
+                {
+                    break;
+                }
 
-            if (completionSuccess)
-            {
-                await HandleCompletionSuccessAsync(completionResult, serviceObj, responseServiceObj, assistantChatMessage, localHistory, isFuncMessage);
+                if (completionAttempt >= MaxEmptyCompletionAttempts)
+                {
+                    _logger.LogWarning(
+                        "Model returned an empty stop completion for MessageID {MessageID} after {Attempts} attempt(s); returning an error.",
+                        serviceObj.MessageID,
+                        completionAttempt);
+                    await HandleOpenAIError(
+                        serviceObj,
+                        $"The model returned an empty response with no content or tool calls after {completionAttempt} attempt(s).",
+                        localHistory,
+                        _history);
+                    localHistory.Clear();
+                    emptyCompletionFailed = true;
+                    break;
+                }
+
+                _logger.LogWarning(
+                    "Model returned an empty stop completion for MessageID {MessageID} (attempt {Attempt}/{MaxAttempts}); retrying.",
+                    serviceObj.MessageID,
+                    completionAttempt,
+                    MaxEmptyCompletionAttempts);
             }
-            else
+
+            if (!emptyCompletionFailed)
             {
-                await HandleCompletionFailureAsync(completionResult, serviceObj, localHistory);
+                var completionResult = completionSuccessResult.Response;
+                var completionSuccess = completionSuccessResult.Success;
+
+                if (completionSuccess)
+                {
+                    await HandleCompletionSuccessAsync(completionResult, serviceObj, responseServiceObj, assistantChatMessage, localHistory, isFuncMessage);
+                }
+                else
+                {
+                    await HandleCompletionFailureAsync(completionResult, serviceObj, localHistory);
+                }
             }
 
             if (localHistory.Count > 0)
@@ -1327,6 +1363,47 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
 
     }
 
+    private string StripThinkingTokensForDisplay(string content)
+    {
+        if (string.IsNullOrEmpty(_llmApi.Config.ThinkBeginToken) || string.IsNullOrEmpty(_llmApi.Config.ThinkEndToken))
+        {
+            return content;
+        }
+
+        string beginToken = Regex.Escape(_llmApi.Config.ThinkBeginToken);
+        string endToken = Regex.Escape(_llmApi.Config.ThinkEndToken);
+        string pattern = $@"{beginToken}.*?{endToken}";
+        return Regex.Replace(content, pattern, "", RegexOptions.Singleline);
+    }
+
+    private bool IsEmptyStopCompletion(ChatCompletionCreateResponse? completion)
+    {
+        if (completion?.Choices == null || completion.Choices.Count == 0)
+        {
+            return false;
+        }
+
+        var choice = completion.Choices[0];
+        if (choice.Message?.ToolCalls != null && choice.Message.ToolCalls.Any())
+        {
+            return false;
+        }
+
+        if (choice.Message != null && HasMeaningfulStructuredContent(choice.Message))
+        {
+            return false;
+        }
+
+        var visibleContent = StripThinkingTokensForDisplay(choice.Message?.Content ?? "");
+        if (!string.IsNullOrWhiteSpace(visibleContent))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(choice.FinishReason)
+               || string.Equals(choice.FinishReason, "stop", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task ProcessAssistantMessageAsync(ChatChoiceResponse choice, LLMServiceObj responseServiceObj, ChatMessage assistantChatMessage, List<ChatMessage> localHistory, List<ChatMessage> history, LLMServiceObj serviceObj)
     {
         var responseChoiceStr = choice.Message.Content ?? "";
@@ -1334,14 +1411,7 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
 
         if (choice.FinishReason == "stop")
         {
-            if (!string.IsNullOrEmpty(_llmApi.Config.ThinkBeginToken) && !string.IsNullOrEmpty(_llmApi.Config.ThinkEndToken))
-            {
-                string beginToken = Regex.Escape(_llmApi.Config.ThinkBeginToken);
-                string endToken = Regex.Escape(_llmApi.Config.ThinkEndToken);
-                string pattern = $@"{beginToken}.*?{endToken}";
-
-                responseChoiceStr = Regex.Replace(responseChoiceStr, pattern, "", RegexOptions.Singleline);
-            }
+            responseChoiceStr = StripThinkingTokensForDisplay(responseChoiceStr);
             assistantChatMessage.Content = responseChoiceStr;
 
             responseServiceObj.SetAsNotCall();
@@ -1387,6 +1457,11 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
                 _logger.LogWarning(
                     "Ignoring empty assistant completion for MessageID {MessageID}; it has no tool calls.",
                     serviceObj.MessageID);
+                await HandleOpenAIError(
+                    serviceObj,
+                    "The model returned an empty assistant completion with no content or tool calls.",
+                    localHistory,
+                    history);
             }
 
         }

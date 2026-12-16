@@ -261,6 +261,76 @@ public class OpenAIRunnerTests
     }
 
     [Fact]
+    public async Task SendInputAndGetResponse_WhenEmptyStopCompletionIsTransient_RetriesAndUsesRecoveredResponse()
+    {
+        var outputs = new List<string>();
+        var responseProcessor = new Mock<ILLMResponseProcessor>();
+        responseProcessor.SetupGet(r => r.RabbitRepo).Returns(Mock.Of<NetworkMonitor.Objects.Repository.IRabbitRepo>());
+        responseProcessor.Setup(r => r.ProcessLLMOutput(It.IsAny<LLMServiceObj>()))
+            .Callback<LLMServiceObj>(obj => outputs.Add(obj.LlmMessage ?? string.Empty))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessLLMOutputError(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.UpdateTokensUsed(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+
+        var api = new SequencedLlmApi(
+            EmptyStopCompletion(),
+            CompletionWithAssistantContent("recovered"));
+        var history = new List<ChatMessage>();
+        var runner = CreateRunnerWithApi(responseProcessor.Object, api, history: history);
+
+        await runner.SendInputAndGetResponse(CreateServiceObject("hello"));
+
+        Assert.Equal(2, api.Calls);
+        Assert.Contains(outputs, message => message.Contains("recovered", StringComparison.Ordinal));
+        Assert.Contains(history, message =>
+            message.Role == "assistant" && message.Content == "recovered");
+        Assert.DoesNotContain(history, message =>
+            message.Role == "assistant" &&
+            string.IsNullOrWhiteSpace(message.Content) &&
+            !(message.ToolCalls?.Any() ?? false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendInputAndGetResponse_WhenEmptyStopCompletionPersists_CompletesWithError(bool isSystemLlm)
+    {
+        var outputs = new List<string>();
+        var errors = new List<string>();
+        var responseProcessor = new Mock<ILLMResponseProcessor>();
+        responseProcessor.SetupGet(r => r.RabbitRepo).Returns(Mock.Of<NetworkMonitor.Objects.Repository.IRabbitRepo>());
+        responseProcessor.Setup(r => r.ProcessLLMOutput(It.IsAny<LLMServiceObj>()))
+            .Callback<LLMServiceObj>(obj => outputs.Add(obj.LlmMessage ?? string.Empty))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessLLMOutputError(It.IsAny<LLMServiceObj>()))
+            .Callback<LLMServiceObj>(obj => errors.Add(obj.LlmMessage ?? string.Empty))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.UpdateTokensUsed(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+
+        var api = new SequencedLlmApi(EmptyStopCompletion());
+        var runner = CreateRunnerWithApi(responseProcessor.Object, api, isSystemLlm);
+        var serviceObj = CreateServiceObject("hello");
+        serviceObj.IsSystemLlm = isSystemLlm;
+
+        await runner.SendInputAndGetResponse(serviceObj);
+
+        Assert.Equal(2, api.Calls);
+        if (isSystemLlm)
+        {
+            Assert.Contains(errors, message => message.Contains("empty response", StringComparison.OrdinalIgnoreCase));
+            Assert.Empty(outputs);
+        }
+        else
+        {
+            Assert.Contains(outputs, message => message.Contains("empty response", StringComparison.OrdinalIgnoreCase));
+            Assert.Empty(errors);
+        }
+    }
+
+    [Fact]
     public void SanitizeMessagesForCompletion_RemovesOnlyEmptyAssistantMessagesWithoutToolCalls()
     {
         var runner = CreateRunner(new MLParams());
@@ -670,6 +740,10 @@ public class OpenAIRunnerTests
         var responseProcessor = new Mock<ILLMResponseProcessor>();
         responseProcessor.SetupGet(r => r.RabbitRepo)
             .Returns(Mock.Of<NetworkMonitor.Objects.Repository.IRabbitRepo>());
+        responseProcessor.Setup(r => r.ProcessLLMOutput(It.IsAny<LLMServiceObj>())).Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessLLMOutputError(It.IsAny<LLMServiceObj>())).Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessLLMOutputInChunks(It.IsAny<LLMServiceObj>())).Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.UpdateTokensUsed(It.IsAny<LLMServiceObj>())).Returns(Task.CompletedTask);
 
         var toolsFactory = new Mock<IToolsBuilderFactory>();
         toolsFactory.Setup(t => t.Create(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
@@ -705,6 +779,116 @@ public class OpenAIRunnerTests
             DestinationLlm = "expert",
             UserInfo = new UserInfo { AccountType = "Default" }
         };
+    }
+
+    private static OpenAIRunner CreateRunnerWithApi(ILLMResponseProcessor responseProcessor, ILLMApi llmApi, bool isSystemLlm = false, List<ChatMessage>? history = null)
+    {
+        var mlParams = new MLParams
+        {
+            LlmProvider = "OpenAI",
+            LlmOpenAICtxSize = 4096,
+            LlmCtxRatio = 4,
+            MaxFunctionCallsInARow = 3
+        };
+        var toolsFactory = new Mock<IToolsBuilderFactory>();
+        toolsFactory.Setup(t => t.Create(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new FakeToolsBuilder());
+
+        var serviceObj = CreateServiceObject("hello");
+        serviceObj.IsSystemLlm = isSystemLlm;
+
+        var queryCoordinator = new Mock<IQueryCoordinator>();
+        queryCoordinator.Setup(q => q.AddSystemRag(It.IsAny<string>(), It.IsAny<List<ChatMessage>>()))
+            .Returns(Task.CompletedTask);
+
+        var runner = new OpenAIRunner(
+            Mock.Of<ILogger<OpenAIRunner>>(),
+            responseProcessor,
+            null!,
+            new SystemParams { ServiceID = "monitor", ServiceAuthKey = "auth" },
+            mlParams,
+            serviceObj,
+            null,
+            Mock.Of<IAudioGenerator>(),
+            false,
+            history ?? new List<ChatMessage>(),
+            queryCoordinator.Object,
+            toolsFactory.Object);
+
+        var llmApiField = typeof(OpenAIRunner).GetField("_llmApi", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(llmApiField);
+        llmApiField!.SetValue(runner, llmApi);
+        return runner;
+    }
+
+    private static List<ChatMessage> GetRunnerHistory(OpenAIRunner runner)
+    {
+        var historyField = typeof(OpenAIRunner).GetField("_history", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(historyField);
+        return (List<ChatMessage>)historyField!.GetValue(runner)!;
+    }
+
+    private static ChatCompletionCreateResponseSuccess EmptyStopCompletion() =>
+        CompletionWithAssistantContent(string.Empty);
+
+    private static ChatCompletionCreateResponseSuccess CompletionWithAssistantContent(string content)
+    {
+        return new ChatCompletionCreateResponseSuccess
+        {
+            Success = true,
+            Response = new ChatCompletionCreateResponse
+            {
+                Choices = new List<ChatChoiceResponse>
+                {
+                    new()
+                    {
+                        FinishReason = "stop",
+                        Message = ChatMessage.FromAssistant(content)
+                    }
+                },
+                Usage = new UsageResponse
+                {
+                    PromptTokens = 1,
+                    CompletionTokens = 0,
+                    TotalTokens = 1
+                }
+            }
+        };
+    }
+
+    private sealed class SequencedLlmApi : ILLMApi
+    {
+        private readonly IReadOnlyList<ChatCompletionCreateResponseSuccess> _responses;
+
+        public SequencedLlmApi(params ChatCompletionCreateResponseSuccess[] responses)
+        {
+            _responses = responses;
+        }
+
+        public LLMConfig Config { get; } = new();
+        public int SystemPromptCount { get; } = 1;
+        public List<List<ChatMessage>> Requests { get; } = new();
+        public int Calls => Requests.Count;
+
+        public Task<ChatCompletionCreateResponseSuccess> CreateCompletionAsync(
+            List<ChatMessage> messages,
+            int maxTokens,
+            LLMServiceObj serviceObj)
+        {
+            Requests.Add(messages.ToList());
+            var index = Math.Min(Requests.Count - 1, _responses.Count - 1);
+            return Task.FromResult(_responses[index]);
+        }
+
+        public List<ChatMessage> GetSystemPrompt(string currentTime, LLMServiceObj serviceObj, bool noThink = false) =>
+            new() { ChatMessage.FromSystem("") };
+
+        public List<ChatMessage> GetResumeSystemPrompt(string currentTime, LLMServiceObj serviceObj) =>
+            new() { ChatMessage.FromSystem("") };
+
+        public string GetFunctionNamesAsString(string separator = ", ") => string.Empty;
+
+        public string WrapFunctionResponse(string name, string funcStr) => funcStr;
     }
 
     private sealed class FailingLlmApi : ILLMApi
