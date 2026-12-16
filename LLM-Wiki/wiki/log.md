@@ -23,3 +23,10 @@ unique filename without its local folder path.
 Documented Hugging Face upstream provider resolution (`LlmHfProvider`, `Auto`
 detection from `LlmHFUrl`) and the OpenRouter-only provider routing block in
 the API adapters page.
+
+## [2026-12-16] ingest | tool-call finish reasons and XML repair
+
+Updated the tool-calling concept with tolerant XML fallback parsing, native
+structured tool preference, preserved `length`/`content_filter` finish reasons,
+truncation handling for primary versus system LLM calls, and AgentFlow
+output-budget guidance.

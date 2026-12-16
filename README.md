@@ -201,7 +201,9 @@ Some providers require short alphanumeric tool-call IDs. Configure:
 }
 ```
 
-If a provider rejects tool calls, set `LlmHfSupportsFunctionCalling: false` to fall back to JSON/XML parsing.
+`LlmHfSupportsFunctionCalling` controls whether tools are sent as native structured tool calls. Set it to `false` to embed tool definitions in the prompt and fall back to JSON/XML content parsing.
+
+When `LlmHfSupportsFunctionCalling` is `true` and `XmlFunctionParsing` is also `true`, the request sends native tools **and** appends the XML prompt footer. Choose that combination deliberately: some models then follow the XML footer and emit content-based XML instead of native `tool_calls`.
 
 ---
 
@@ -220,8 +222,10 @@ The project supports two function-call output formats, toggled by `MLParams.XmlF
 
 **XML format**
 * The model is instructed to emit `<function_call name="..."><parameters>...</parameters></function_call>` blocks.
+* XML mode remains a first-class path for models that handle complex or large arguments better in XML than escaped JSON. Native structured tool calls are still preferred when the provider returns them.
 * Parsing is done by `TokenBroadcasterBase.ParseInputForXml`, which:
-  * Extracts XML blocks with regex.
+  * Extracts XML blocks with regex (double or single quotes).
+  * Tolerates common malformed output: mismatched parameter tags such as `</parameter>` for `</parameters>`, empty parameter blocks, and invalid inner parameter XML via a tolerant element-extraction fallback.
   * Converts the `<parameters>` XML to JSON (`SerializeXmlNode`) and adds `args_escaped=false`.
   * Returns `(json, functionName)` tuples.
 
@@ -233,6 +237,17 @@ The project supports two function-call output formats, toggled by `MLParams.XmlF
 **Where parsing is applied**
 * For OpenAI responses, XML parsing is applied in `ChatResponseBuilder.BuildResponseFromOpenAI` when `XmlFunctionParsing=true`.
 * For HuggingFace responses, `ChatResponseBuilder.BuildResponse` prefers structured tool calls if present; otherwise it falls back to XML/JSON parsing based on `XmlFunctionParsing`.
+
+### Completion finish reasons and truncation
+
+* `ChatResponseBuilder` preserves provider `finish_reason` values `length` and `content_filter`. It does not rewrite them to `stop` or `tool_calls`, and it skips content-based function-call parsing for truncated or filtered responses.
+* The HuggingFace streaming path captures the final streamed `finish_reason` instead of always synthesizing `stop`.
+* `OpenAIRunner` checks `length`/`content_filter` before executing tool calls, so partial tool calls from a truncated response are never run.
+* For primary chat, a `length` or `content_filter` response produces the user-facing truncation/filter notice.
+* For system/AgentFlow LLM calls, truncation returns a failed result (`ResultSuccess=false`) with a message that includes `finish_reason` and the response-token limit, rather than returning partial content as a successful node output.
+* Empty `stop` completions are retried once in `OpenAIRunner` before returning an error; blank assistant messages are never persisted.
+
+AgentFlow authoring prompts (`AgentFlowExpertToolsBuilder`) also include output-contract and response-budget guidance: raw tool output is allowed, but large raw outputs consume the node's response tokens and may need bounded slices, pagination/`number_lines`, summaries, or splitting across nodes.
 
 ## 4. Response Processing
 
