@@ -37,6 +37,66 @@ public class LLMServiceTests
     }
 
     [Fact]
+    public async Task RemoveAllSessionIdProcesses_UnhostedSystemSessionPublishesAck()
+    {
+        var rabbit = new Mock<IRabbitRepo>(MockBehavior.Strict);
+        rabbit.Setup(r => r.PublishAsync<LLMServiceObj>("llmSessionMessage", It.IsAny<LLMServiceObj>(), It.IsAny<string>()))
+              .Returns(Task.CompletedTask);
+        var factory = new Mock<ILLMFactory>(MockBehavior.Strict);
+        var service = CreateService(rabbit.Object, factory.Object, "json_dynamic");
+        var request = new LLMServiceObj
+        {
+            SessionId = "old-conversation_user_ByokLLM",
+            IsSystemLlm = true
+        };
+
+        var result = await service.RemoveAllSessionIdProcesses(request);
+
+        Assert.True(result.Success);
+        Assert.True(request.ResultSuccess);
+        Assert.Contains("No sessions to remove", request.ResultMessage);
+        rabbit.Verify(r => r.PublishAsync<LLMServiceObj>("llmSessionMessage", request, It.IsAny<string>()), Times.Once);
+        factory.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RemoveAllSessionIdProcesses_SystemLlmPublishesAck()
+    {
+        var rabbit = new Mock<IRabbitRepo>();
+        rabbit.Setup(r => r.PublishAsync<LLMServiceObj>(It.IsAny<string>(), It.IsAny<LLMServiceObj>(), It.IsAny<string>()))
+              .Returns(Task.CompletedTask);
+        rabbit.Setup(r => r.PublishAsync(It.IsAny<string>(), It.IsAny<object>(), It.IsAny<string>()))
+              .Returns(Task.CompletedTask);
+        var factory = new Mock<ILLMFactory>();
+        factory.Setup(f => f.LoadAllSessionsAsync()).ReturnsAsync(new ConcurrentDictionary<string, Session>());
+        factory.SetupSet(f => f.Sessions = It.IsAny<ConcurrentDictionary<string, Session>>());
+        factory.Setup(f => f.SaveHistoryForSessionAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
+        var service = CreateService(rabbit.Object, factory.Object, "json_dynamic");
+        await service.Init();
+        var sessions = GetSessions(service);
+        var runner = new StubRunner { Type = "ByokLLM" };
+        sessions["flow-1_ByokLLM"] = new Session { FullSessionId = "flow-1_ByokLLM", Runner = runner };
+
+        var request = new LLMServiceObj
+        {
+            RequestSessionId = "flow-1",
+            DestinationLlm = "json_dynamic",
+            SourceLlm = "json_dynamic",
+            SessionId = "flow-1_ByokLLM",
+            IsSystemLlm = true
+        };
+        var result = await service.RemoveAllSessionIdProcesses(request);
+
+        Assert.True(result.Success);
+        Assert.True(request.ResultSuccess);
+        Assert.Contains("Removed sessions", request.ResultMessage);
+        rabbit.Verify(r => r.PublishAsync<LLMServiceObj>(
+            "llmSessionMessage",
+            It.Is<LLMServiceObj>(o => o.IsSystemLlm && o.ResultSuccess),
+            It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
     public async Task StartProcess_CreatesRunnerAndPublishesMessages()
     {
         var rabbit = new Mock<IRabbitRepo>();

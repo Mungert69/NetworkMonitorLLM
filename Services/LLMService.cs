@@ -306,9 +306,16 @@ public class LLMService : ILLMService
 
         if (removeSessions.Count == 0)
         {
-            // Cleanup is broadcast to every worker; some never hosted this conversation.
-            // Do not publish a removal acknowledgement for a session this worker does not own.
             _logger.LogDebug("No sessions to remove for sessionId {SessionId}", sessionId);
+            if (llmServiceObj.IsSystemLlm)
+            {
+                return await SetResultMessageAsync(
+                    llmServiceObj,
+                    $"No sessions to remove for sessionId {sessionId}.",
+                    true,
+                    "llmSessionMessage"
+                );
+            }
             return new ResultObj
             {
                 Success = true,
@@ -360,8 +367,7 @@ public class LLMService : ILLMService
                 llmServiceObj,
                 $"Success: Removed sessions for {messageBuilder.ToString()}",
                 success,
-                "llmSessionMessage",
-                true
+                "llmSessionMessage"
             );
         }
         else
@@ -371,7 +377,7 @@ public class LLMService : ILLMService
                 llmServiceObj,
                 messageBuilder.ToString(),
                 success,
-                "llmServiceMessage"
+                llmServiceObj.IsSystemLlm ? "llmSessionMessage" : "llmServiceMessage"
             );
         }
     }
