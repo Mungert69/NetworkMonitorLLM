@@ -51,11 +51,16 @@ branch-llm nodes
 4. PROMPT AND PLACEHOLDER RULES
 4.1 Use placeholders exactly as {{Key}}, {{Key|Fallback}}, or {{Prompts.Method(args)}}.
 4.2 Prompt text must be self-contained; do not mention schemas or internal code.
+4.3 requires only validates that a key exists in state. It does NOT inject values into the prompt. Every state value the node needs must appear as a placeholder such as {{key}} in promptTemplate.
+4.4 Every key listed in requires must appear as a matching {{key}} placeholder in promptTemplate. Do not mention required keys as bare words without braces.
+4.5 Every placeholder without a fallback must resolve from runtimeInputs, initState, defaults/constants, or an earlier node output. Only use {{Key|Fallback}} when a fallback is intentional.
+4.6 When a tool parameter comes from flow state, pass it with a placeholder (for example target={{target}}), not as a bare parameter name.
 
 5. VALIDATION AND STATE ALIGNMENT
 5.1 Every key in outputs is validated and stored in state if present.
-5.2 Later nodes must reference the stored outputs in their required fields.
-5.3 Missing or mis-named keys cause runtime failure.
+5.2 Later nodes must reference stored outputs via placeholders in promptTemplate and declare the keys they depend on in requires.
+5.3 Missing or mis-named keys, and requires keys without matching placeholders, cause save-time validation errors.
+5.4 Branch-llm and template-llm nodes follow the same placeholder and requires rules.
 
 6. FINISH CRITERIA
 - When composing a flow document for add_agent_flow, its json argument must contain exactly one JSON object conforming to the schema.
@@ -74,6 +79,7 @@ branch-llm nodes
 - branch-llm nodes must include branches and must not include outputs.
 - Each toolSpec must include: id, systemPrompt.
 - Every toolSpecId referenced by nodes must exist in toolSpecs.
+- Every requires key appears as {{key}} in promptTemplate; every placeholder without a fallback resolves from available state or constants.
 
 ";
 
@@ -101,6 +107,9 @@ Running guidance:
 Self-validation:
 - Before producing final JSON, verify the required keys checklist, toolSpecId references, and branch statuses.
 - Confirm every referenced function exists in toolSpecs and required parameters are present in the promptTemplate.
+- Confirm every key in requires appears as {{key}} in that node's promptTemplate; requires does not inject values.
+- Confirm every placeholder without a fallback resolves from runtimeInputs, initState, defaults/constants, or an earlier node output.
+- Confirm state values passed to tools use placeholders (for example target={{target}}), not bare parameter names.
 - Confirm each node output is either used by a downstream requires or is part of the final outputs.
 
 Template (minimal scan flow):

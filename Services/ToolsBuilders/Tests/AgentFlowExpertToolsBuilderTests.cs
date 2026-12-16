@@ -29,6 +29,10 @@ public class AgentFlowExpertToolsBuilderTests
                     prompt.IndexOf("7. EXECUTION AND STORAGE", StringComparison.Ordinal));
         Assert.Contains("When composing a flow document for add_agent_flow", prompt);
         Assert.DoesNotContain("Reply with exactly one JSON object", prompt);
+        Assert.Contains("requires only validates that a key exists in state", prompt);
+        Assert.Contains("Every key listed in requires must appear as a matching {{key}} placeholder", prompt);
+        Assert.Contains("Do not mention required keys as bare words without braces", prompt);
+        Assert.Contains("pass it with a placeholder", prompt);
     }
 
     [Fact]
@@ -105,6 +109,27 @@ public class AgentFlowExpertToolsBuilderTests
             .OrderBy(name => name)
             .ToArray();
         Assert.Equal(new[] { "fail", "retry", "success" }, branchNames);
+
+        foreach (var addCall in addCalls)
+        {
+            using var callArguments = JsonDocument.Parse(addCall.FunctionCall!.Arguments!);
+            var nShotFlowJson = callArguments.RootElement.GetProperty("json").GetString()
+                ?? throw new InvalidOperationException("Agent-flow n-shot did not include flow JSON.");
+            using var nShotFlow = JsonDocument.Parse(nShotFlowJson);
+            foreach (var node in nShotFlow.RootElement.GetProperty("nodes").EnumerateArray())
+            {
+                var promptTemplate = node.GetProperty("promptTemplate").GetString() ?? string.Empty;
+                if (!node.TryGetProperty("requires", out var requires))
+                {
+                    continue;
+                }
+
+                foreach (var requiredKey in requires.EnumerateArray().Select(value => value.GetString()))
+                {
+                    Assert.Contains("{{" + requiredKey + "}}", promptTemplate);
+                }
+            }
+        }
 
         var deletedFlowNames = messages
             .SelectMany(message => message.ToolCalls ?? [])
