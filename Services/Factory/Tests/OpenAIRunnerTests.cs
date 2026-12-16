@@ -539,6 +539,81 @@ public class OpenAIRunnerTests
     }
 
     [Fact]
+    public async Task SendInputAndGetResponse_WhenSystemLlmFinishReasonLength_ReturnsTruncationError()
+    {
+        var logger = new Mock<ILogger<OpenAIRunner>>();
+        var responseProcessor = new Mock<ILLMResponseProcessor>();
+        responseProcessor.SetupGet(r => r.RabbitRepo).Returns(Mock.Of<NetworkMonitor.Objects.Repository.IRabbitRepo>());
+        string? capturedErrorMessage = null;
+        bool? capturedErrorSuccess = null;
+        responseProcessor.Setup(r => r.ProcessLLMOutputError(It.IsAny<LLMServiceObj>()))
+            .Callback<LLMServiceObj>(obj =>
+            {
+                capturedErrorMessage = obj.LlmMessage;
+                capturedErrorSuccess = obj.ResultSuccess;
+            })
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.ProcessLLMOutput(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+        responseProcessor.Setup(r => r.UpdateTokensUsed(It.IsAny<LLMServiceObj>()))
+            .Returns(Task.CompletedTask);
+
+        var toolsFactory = new Mock<IToolsBuilderFactory>();
+        toolsFactory.Setup(t => t.Create(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new FakeToolsBuilder());
+
+        var mlParams = new MLParams
+        {
+            LlmProvider = "OpenAI",
+            LlmOpenAICtxSize = 4096,
+            LlmCtxRatio = 4,
+            MaxFunctionCallsInARow = 3
+        };
+        var systemParams = new SystemParams
+        {
+            ServiceID = "monitor",
+            ServiceAuthKey = "auth"
+        };
+
+        var serviceObj = new LLMServiceObj
+        {
+            UserInput = "hello",
+            SessionId = "session-system-length",
+            RequestSessionId = "req-system-length",
+            LLMRunnerType = "TurboLLM",
+            IsSystemLlm = true,
+            SourceLlm = "json_dynamic",
+            DestinationLlm = "json_dynamic",
+            UserInfo = new UserInfo { AccountType = "Default" }
+        };
+
+        var runner = new OpenAIRunner(
+            logger.Object,
+            responseProcessor.Object,
+            null!,
+            systemParams,
+            mlParams,
+            serviceObj,
+            null,
+            Mock.Of<IAudioGenerator>(),
+            false,
+            new List<ChatMessage>(),
+            Mock.Of<IQueryCoordinator>(),
+            toolsFactory.Object);
+
+        var llmApiField = typeof(OpenAIRunner).GetField("_llmApi", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(llmApiField);
+        llmApiField!.SetValue(runner, new FinishReasonLlmApi("length"));
+
+        await runner.SendInputAndGetResponse(serviceObj);
+
+        Assert.NotNull(capturedErrorMessage);
+        Assert.False(capturedErrorSuccess);
+        Assert.Contains("response token limit", capturedErrorMessage);
+        Assert.Contains("finish_reason=length", capturedErrorMessage);
+    }
+
+    [Fact]
     public async Task SendInputAndGetResponse_WhenFinishReasonLengthWithToolCalls_DoesNotExecuteToolCalls()
     {
         var logger = new Mock<ILogger<OpenAIRunner>>();

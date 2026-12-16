@@ -424,47 +424,126 @@ namespace NetworkMonitor.LLM.Services
         public virtual List<(string json, string functionName)> ParseInputForXml(string input)
         {
             var functionCalls = new List<(string json, string functionName)>();
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return functionCalls;
+            }
 
-            // Define a regex pattern to match XML function calls in the mixed input
-            var pattern = @"<function_call\s+name=""(?<name>[^""]+)"">.*?<parameters>(?<parameters>.*?)</parameters>.*?</function_call>";
-
-            // Find all matches (XML blocks)
-            var matches = Regex.Matches(input, pattern, RegexOptions.Singleline);
+            // Match complete function call blocks with either quote style. Parameter extraction is
+            // deliberately separate so slightly malformed XML (for example a closing </parameter>
+            // instead of </parameters>) can still be repaired.
+            var pattern = @"<function_call\s+name\s*=\s*(?:""(?<dq>[^""]*)""|'(?<sq>[^']*)')\s*>(?<body>.*?)</function_call\s*>";
+            var matches = Regex.Matches(input, pattern, RegexOptions.Singleline | RegexOptions.IgnoreCase);
 
             foreach (Match match in matches)
             {
-                var functionName = match.Groups["name"].Value;
-                var parameters = match.Groups["parameters"].Value;
+                var functionName = match.Groups["dq"].Success
+                    ? match.Groups["dq"].Value
+                    : match.Groups["sq"].Value;
+                if (string.IsNullOrWhiteSpace(functionName))
+                {
+                    continue;
+                }
 
-                // Load the cleaned parameters XML into an XmlDocument
+                var parameters = ExtractXmlParameters(match.Groups["body"].Value);
+                var parsedParameters = DeserializeXmlParameters(parameters, functionName);
+
+                // Add the `args_escaped` field we do this to indicate that it was created from non escaped code
+                // so examples will not need to be escaped.
+                parsedParameters["args_escaped"] = false;
+
+                var adjustedJsonParameters = JsonConvert.SerializeObject(parsedParameters, Newtonsoft.Json.Formatting.None);
+                functionCalls.Add((adjustedJsonParameters, functionName));
+            }
+
+            return functionCalls;
+        }
+
+        private static string ExtractXmlParameters(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                return string.Empty;
+            }
+
+            var parameterBlock = Regex.Match(
+                body,
+                @"<parameters?\b[^>]*>(?<params>.*?)</parameters?\s*>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            if (parameterBlock.Success)
+            {
+                return parameterBlock.Groups["params"].Value;
+            }
+
+            if (Regex.IsMatch(body, @"<parameters?\b[^>]*/>", RegexOptions.IgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            return body;
+        }
+
+        private Dictionary<string, object> DeserializeXmlParameters(string parameters, string functionName)
+        {
+            try
+            {
                 var doc = new XmlDocument();
                 doc.LoadXml($"<parameters>{parameters}</parameters>");
 
-                // Extract the <parameters> node and convert it to JSON
                 string jsonParameters = JsonConvert.SerializeXmlNode(doc.DocumentElement, Newtonsoft.Json.Formatting.None, true);
-
-                // Parse the JSON back into an object to manipulate the structure
                 var parsedParameters = JsonConvert.DeserializeObject<Dictionary<string, object>>(jsonParameters) ?? new();
-                // Check for "source_code" with a "#cdata-section" field
+
                 if (parsedParameters.TryGetValue("source_code", out var sourceCodeNode) && sourceCodeNode is Newtonsoft.Json.Linq.JObject sourceCodeObj)
                 {
-                    // If "#cdata-section" exists, replace "source_code" with its value
                     if (sourceCodeObj.TryGetValue("#cdata-section", out var cdataSection))
                     {
                         parsedParameters["source_code"] = cdataSection.ToString();
                     }
                 }
-                // Add the `args_escaped` field we do this to indicate that it was create from non escapped code. So examples will not need to be escapped
-                parsedParameters["args_escaped"] = false;
 
-                // Convert the updated parameters back to JSON
-                string adjustedJsonParameters = JsonConvert.SerializeObject(parsedParameters, Newtonsoft.Json.Formatting.None);
+                return parsedParameters;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    "Repairing malformed XML parameters for function call '{FunctionName}': {Message}",
+                    functionName,
+                    ex.Message);
+                return ParseXmlParametersTolerant(parameters);
+            }
+        }
 
-                // Add the function name and the adjusted JSON parameters to the result
-                functionCalls.Add((adjustedJsonParameters, functionName));
+        private static Dictionary<string, object> ParseXmlParametersTolerant(string parameters)
+        {
+            var parsedParameters = new Dictionary<string, object>();
+            if (string.IsNullOrWhiteSpace(parameters))
+            {
+                return parsedParameters;
             }
 
-            return functionCalls;
+            var parameterMatches = Regex.Matches(
+                parameters,
+                @"<(?<key>[A-Za-z_][\w.-]*)(?:\s[^>]*)?>(?<value>.*?)</\k<key>\s*>",
+                RegexOptions.Singleline);
+            foreach (Match match in parameterMatches)
+            {
+                var key = match.Groups["key"].Value;
+                var value = match.Groups["value"].Value;
+                var trimmedValue = value.Trim();
+                if (trimmedValue.StartsWith("<![CDATA[", StringComparison.Ordinal) &&
+                    trimmedValue.EndsWith("]]>", StringComparison.Ordinal))
+                {
+                    value = trimmedValue.Substring(9, trimmedValue.Length - 12);
+                }
+                else
+                {
+                    value = System.Net.WebUtility.HtmlDecode(value);
+                }
+
+                parsedParameters[key] = value;
+            }
+
+            return parsedParameters;
         }
 
 

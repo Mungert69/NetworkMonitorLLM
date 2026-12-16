@@ -128,6 +128,7 @@ public class ChatResponseBuilder
             List<(string json, string functionName)> functionCalls = new();
             if (!hasStructuredToolCalls)
             {
+                if (string.IsNullOrEmpty(message.Content)) message.Content = message.ReasoningContent;
                 if (preserveProviderFinishReason)
                 {
                     _logger.LogWarning(
@@ -138,7 +139,6 @@ public class ChatResponseBuilder
                 {
                     _logger.LogInformation($"Parsing function calls for message content: {message.Content}");
 
-                    if (string.IsNullOrEmpty(message.Content)) message.Content = message.ReasoningContent;
                     if (_isXml) functionCalls = _tokenBroadcaster.ParseInputForXml(message.Content);
                     else functionCalls = _tokenBroadcaster.ParseInputForJson(message.Content);
 

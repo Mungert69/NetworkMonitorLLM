@@ -530,7 +530,7 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
             await ProcessAssistantMessageAsync(choice, responseServiceObj, assistantChatMessage, localHistory, _history, serviceObj);
         }
 
-        int tokensUsed = completionResult.Usage.TotalTokens;
+        int tokensUsed = completionResult.Usage?.TotalTokens ?? 0;
         _logger.LogInformation($"TOKENS USED {tokensUsed}");
         if (!_useHF) UpdateUsageCostTokens(completionResult, responseServiceObj);
     }
@@ -1472,7 +1472,14 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
         }
         else if (IsTruncatedOrFilteredFinishReason(choice.FinishReason))
         {
-            await EmitFinishReasonNoticeAsync(choice.FinishReason, responseServiceObj);
+            if (_isSystemLlm)
+            {
+                await EmitSystemFinishReasonErrorAsync(choice.FinishReason, responseServiceObj);
+            }
+            else
+            {
+                await EmitFinishReasonNoticeAsync(choice.FinishReason, responseServiceObj);
+            }
         }
 
         responseServiceObj.LlmMessage = "<end-of-line>";
@@ -1484,6 +1491,20 @@ public class OpenAIRunner : ILLMRunner, IHistorySequenceAwareRunner
     private static bool IsTruncatedOrFilteredFinishReason(string? finishReason) =>
         string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(finishReason, "content_filter", StringComparison.OrdinalIgnoreCase);
+
+    private async Task EmitSystemFinishReasonErrorAsync(string finishReason, LLMServiceObj responseServiceObj)
+    {
+        string message = string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
+            ? $"LLM response was truncated because it exceeded the response token limit ({_responseTokens}). finish_reason=length. The requested node output was not produced."
+            : $"LLM response was blocked by the content filter. finish_reason={finishReason}. The requested node output was not produced.";
+
+        _logger.LogWarning("{Message}", message);
+        responseServiceObj.SetAsResponseErrorComplete();
+        responseServiceObj.LlmMessage = message;
+        responseServiceObj.ResultMessage = message;
+        responseServiceObj.ResultSuccess = false;
+        await _responseProcessor.ProcessLLMOutputError(responseServiceObj);
+    }
 
     private async Task EmitFinishReasonNoticeAsync(string finishReason, LLMServiceObj responseServiceObj)
     {
