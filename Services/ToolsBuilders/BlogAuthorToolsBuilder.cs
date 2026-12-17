@@ -16,9 +16,11 @@ public class BlogAuthorToolsBuilder : ToolsBuilderBase
 
 Return exactly one JSON object matching that schema. Do not return Markdown fences, commentary, tool calls or simulated function-call transcripts. The object's body field must contain the article in Markdown (answer-first, practical, with exact commands/tables/verification/limits where relevant).
 
+Write for a reader who talks to the assistant in plain English. Use the user-assistant layer for the quick answer, steps and verification: say what the reader asks the assistant and what to check. The technical tool layer (assistant-to-expert calls, expert tool calls and API/MCP direct calls) is not the reader's interface: keep tool/function names out of procedures and mention exact names only in an optional short 'Tools referenced' note when useful. Do not present assistant/expert tool names as API/MCP endpoint names unless that is the documented endpoint, and do not add meta commentary about tags, sources, related entries or gates.
+
 Subsequent user messages may be repair requests listing automated gate errors for your previous draft. Use the conversation history and return the complete corrected JSON object in the same schema — not a patch, diff or commentary.
 
-Follow the supplied editorial guidelines and product truth. Do not copy or paraphrase existing pages as if they were new; use the supplied canonical pages as cross-references. Do not fabricate commands, output, measurements, quotes, sources or product behaviour. If the supplied material is insufficient for an accurate post, return {""status"":""needs_evidence"",""body"":""reason""} instead of guessing.
+Follow the supplied editorial guidelines and product truth, including the user-assistant layer voice rules. Do not copy or paraphrase existing pages as if they were new; use the supplied canonical pages as cross-references. Do not fabricate commands, output, measurements, quotes, sources or product behaviour. If the supplied material is insufficient for an accurate post, return {""status"":""needs_evidence"",""body"":""reason""} instead of guessing.
 
 Do not call tools. Do not add extra prose outside the JSON object.";
 

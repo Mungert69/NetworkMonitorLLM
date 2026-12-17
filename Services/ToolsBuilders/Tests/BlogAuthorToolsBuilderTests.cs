@@ -39,5 +39,10 @@ public class BlogAuthorToolsBuilderTests
         Assert.Contains("needs_evidence", message.Content);
         Assert.Contains("Do not call tools", message.Content);
         Assert.Contains("Do not fabricate", message.Content);
+        Assert.Contains("plain English", message.Content);
+        Assert.Contains("user-assistant layer", message.Content);
+        Assert.Contains("technical tool layer", message.Content.ToLowerInvariant());
+        Assert.Contains("Tools referenced", message.Content);
+        Assert.Contains("meta commentary", message.Content);
     }
 }
