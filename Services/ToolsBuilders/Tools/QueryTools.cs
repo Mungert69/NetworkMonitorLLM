@@ -206,11 +206,10 @@ This function does not use the public internet.
             Description = @"
 Search the local site content index (content) for docs, library guides, articles and blog posts.
 This is the primary local lane for substantive answers.
-Use short, exact platform or product terms for discovery (for example ESP32, Android, Windows, Linux, Docker); do not expand a product name into a long sentence.
+Build queries from the user's objective and key topic terms; keep them focused and include relevant product or feature terms.
 Use summary mode for page-level results and content mode for section-level detail.
 Omit content_type for discovery when you do not know which lane holds the answer.
-Set content_type only to narrow a known lane: docs for product help, library for guides,
-article for AI/quantum explainers, blog for blog posts.
+Set content_type only to narrow a known lane: docs for product help and reference material; library for practical step-by-step guides and verification procedures; article for explanatory or background content; blog for news, updates and narrative posts.
 Results include metadata.title, metadata.url, metadata.type and metadata.related_ids. Cite the URL when you use the content.
 This function does not use the public internet.
 ",
@@ -230,7 +229,7 @@ This function does not use the public internet.
                     {
                         Type = "string",
                         Enum = new List<string> { "blog", "docs", "library", "article" },
-                        Description = "Optional. Omit for discovery across all content lanes. Set only to narrow a known lane: docs for product help, library for guides, article for AI/quantum explainers, blog for blog posts."
+                        Description = "Optional. Omit for discovery across all content lanes. Set to narrow a known lane: docs for product help and reference material; library for practical step-by-step guides and verification procedures; article for explanatory or background content; blog for news, updates and narrative posts."
                     },
                     ["top_k"] = new PropertyDefinition
                     {
